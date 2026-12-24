@@ -2,10 +2,13 @@
 numpy>=1.24
 scipy>=1.10
 
-# Optional extras
-# soundfile>=0.12   # audio read/write convenience (FLAC/OGG/WAV)
-# matplotlib>=3.7   # spectrogram + benchmark plots
-# pytest>=7.0      # test suite
+# Optional pro audio extras (automatically detected with pure NumPy/SciPy fallback)
+# soundfile>=0.12    # direct lossless FLAC/OGG/WAV I/O without ffmpeg
+# soxr>=0.3          # VHQ polyphase resampling for oversampling & pitch-shift
+# pyloudnorm>=0.1.1  # ITU-R BS.1770-4 reference LUFS loudness metering
+# pedalboard>=0.9    # JUCE studio reverb, chorus, compressor, EQ & limiter
+# matplotlib>=3.7    # spectrogram + benchmark plots
+# pytest>=7.0        # test suite
 
-# The MP3/FLAC/OGG exporters use the system `ffmpeg` binary when available,
-# and fall back to high-quality WAV otherwise. No Python package required.
+# The MP3/OPUS exporters use the system `ffmpeg` binary when available,
+# and FLAC/OGG use `soundfile` or `ffmpeg`, falling back to WAV otherwise.

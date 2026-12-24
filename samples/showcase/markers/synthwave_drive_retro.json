@@ -1,0 +1,85 @@
+{
+  "title": "Retro Synthwave Drive Cue in G Dorian",
+  "bpm": 118.117,
+  "duration": 14.0,
+  "bars": 7,
+  "genre": "synthwave_drive",
+  "mood": "retro",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 1.7779,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 2.0319,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 3.5558,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 3.5558,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 4.0638,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 6.0957,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 7.1116,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 8.1275,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 8.8895,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 8.8895,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 10.1594,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 12.1913,
+      "type": "bar",
+      "label": "bar_7"
+    },
+    {
+      "time": 12.4453,
+      "type": "section",
+      "label": "outro"
+    }
+  ]
+}

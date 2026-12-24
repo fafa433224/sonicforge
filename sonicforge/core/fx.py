@@ -486,13 +486,14 @@ def air(x: np.ndarray, sr: int, amount: float = 1.5) -> np.ndarray:
 
 
 def saturate(x: np.ndarray, sr: int, drive_db: float = 3.0, color: str = "warm",
-             mix: float = 1.0) -> np.ndarray:
-    """Musical analog saturation with subtle pre/de-emphasis for glue and warmth."""
+             mix: float = 1.0, oversample: int = 2) -> np.ndarray:
+    """Musical oversampled analog saturation for glue and warmth without aliasing."""
     arr = np.asarray(x, dtype=np.float64)
     g = db_to_lin(drive_db)
     kind = "tube" if color == "warm" else "tanh"
     asym = 0.14 if color == "warm" else 0.0
-    wet = drive(arr * g, 1.0 if g <= 1.0 else min(g, 4.0), kind, asym=asym)
+    wet = drive(arr * g, 1.0 if g <= 1.0 else min(g, 4.0), kind, asym=asym,
+                oversample=oversample, sr=sr)
     wet = wet / max(g * 0.75, 1.0) if g > 1.0 else wet
     wet = highpass(wet, sr, 24.0, 0.707)
     m = clamp(mix, 0.0, 1.0)
@@ -586,3 +587,60 @@ def stutter_fx(x: np.ndarray, sr: int, bpm: float = 140.0, division: float = 0.2
             break
         arr[p:p + seg] = grain
     return arr.astype(np.float32)
+
+
+def limit_true_peak(x: np.ndarray, sr: int, ceiling_db: float = -1.0,
+                    oversample: int = 4, lookahead_ms: float = 4.0,
+                    release_ms: float = 65.0) -> np.ndarray:
+    """Inter-sample true-peak brickwall limiter via ``oversample``x detection."""
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.size == 0:
+        return arr.astype(np.float32)
+    ceiling = db_to_lin(float(ceiling_db))
+    was_mono = arr.ndim == 1
+    y = limit(arr, sr, ceiling=ceiling, lookahead_ms=lookahead_ms, release_ms=release_ms)
+    # Check 4x oversampled peak (via soxr/polyphase when available) and trim any ISP overshoot.
+    from .pro_dsp import _resample_axis0
+    for _ in range(2):
+        up = _resample_axis0(y, int(oversample), 1, sr)
+        isp = float(np.max(np.abs(up))) if up.size else 0.0
+        if isp <= ceiling * 1.005:
+            break
+        y = (y * (ceiling / max(isp, 1e-9))).astype(np.float32)
+    return (y[:, 0] if (was_mono and y.ndim == 2) else y).astype(np.float32)
+
+
+def multiband_duck(x: np.ndarray, key: np.ndarray, sr: int,
+                   split_hz: float = 220.0, low_depth: float = 0.78,
+                   high_depth: float = 0.18, attack: float = 0.004,
+                   release: float = 0.14) -> np.ndarray:
+    """Frequency-selective sidechain ducking: carves bass cleanly while keeping top-end open."""
+    arr = np.asarray(x, dtype=np.float64)
+    if len(arr) == 0:
+        return arr.astype(np.float32)
+    fc = clamp(split_hz, 80.0, min(800.0, sr * 0.25))
+    low = lowpass(arr, sr, fc, 0.707)
+    high = highpass(arr, sr, fc, 0.707)
+    low_d = duck(low, key, sr, depth=clamp(low_depth, 0.0, 0.96), attack=attack, release=release)
+    high_d = duck(high, key, sr, depth=clamp(high_depth, 0.0, 0.9), attack=attack, release=release * 0.8)
+    return (low_d + high_d).astype(np.float32)
+
+
+def transient_shaper(x: np.ndarray, sr: int, attack_gain: float = 0.35,
+                     sustain_gain: float = 0.0) -> np.ndarray:
+    """Musical transient designer with independent attack punch and sustain control."""
+    arr = np.asarray(x, dtype=np.float64)
+    was_mono = arr.ndim == 1
+    if was_mono:
+        arr = arr[:, None]
+    if len(arr) == 0:
+        return (arr[:, 0] if was_mono else arr).astype(np.float32)
+    mono = np.max(np.abs(arr), axis=1)
+    fast = envelope_follower(mono, sr, 0.0015, 0.018)
+    slow = envelope_follower(mono, sr, 0.025, 0.14)
+    atk_env = np.clip((fast - slow) / (np.max(fast) + 1e-6), 0.0, 1.0)
+    sus_env = np.clip((slow - fast * 0.5) / (np.max(slow) + 1e-6), 0.0, 1.0)
+    gain = np.clip(1.0 + attack_gain * 1.8 * atk_env + sustain_gain * 0.8 * sus_env, 0.2, 2.2)
+    gain = smooth(gain, sr, 0.004)
+    out = arr * gain[:, None]
+    return (out[:, 0] if was_mono else out).astype(np.float32)

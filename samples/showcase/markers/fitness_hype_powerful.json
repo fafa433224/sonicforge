@@ -1,0 +1,95 @@
+{
+  "title": "Powerful Fitness Hype Cue in G Minor",
+  "bpm": 144.023,
+  "duration": 14.0,
+  "bars": 9,
+  "genre": "fitness_hype",
+  "mood": "powerful",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 1.6664,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 1.8747,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 3.3328,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 3.7494,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 3.7494,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 4.9992,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 6.6656,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 7.4988,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 8.332,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 9.3735,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 9.3735,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 9.9984,
+      "type": "bar",
+      "label": "bar_7"
+    },
+    {
+      "time": 11.6648,
+      "type": "bar",
+      "label": "bar_8"
+    },
+    {
+      "time": 13.1229,
+      "type": "section",
+      "label": "outro"
+    },
+    {
+      "time": 13.3312,
+      "type": "bar",
+      "label": "bar_9"
+    }
+  ]
+}

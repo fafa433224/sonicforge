@@ -1,0 +1,105 @@
+{
+  "title": "Energetic Brazilian Phonk Cue in A Minor",
+  "bpm": 133.056,
+  "duration": 14.0,
+  "bars": 8,
+  "genre": "brazilian_phonk",
+  "mood": "energetic",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 1.8038,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 1.8038,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 2.2075,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
+      "time": 3.6075,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 3.6075,
+      "type": "fx",
+      "label": "impact_soft"
+    },
+    {
+      "time": 3.6075,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 5.4113,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 7.215,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 7.215,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 7.6188,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
+      "time": 9.0188,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 9.0188,
+      "type": "fx",
+      "label": "impact_soft"
+    },
+    {
+      "time": 9.0188,
+      "type": "fx",
+      "label": "sub_drop"
+    },
+    {
+      "time": 9.0188,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 10.8225,
+      "type": "bar",
+      "label": "bar_7"
+    },
+    {
+      "time": 12.6263,
+      "type": "section",
+      "label": "outro"
+    },
+    {
+      "time": 12.6263,
+      "type": "bar",
+      "label": "bar_8"
+    }
+  ]
+}

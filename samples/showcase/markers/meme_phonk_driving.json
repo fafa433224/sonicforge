@@ -1,0 +1,100 @@
+{
+  "title": "Driving Meme Phonk Cue in C Minor",
+  "bpm": 155.363,
+  "duration": 14.0,
+  "bars": 10,
+  "genre": "meme_phonk",
+  "mood": "driving",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 1.5448,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 1.931,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 3.0895,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 3.8619,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 3.8619,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 4.6343,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 6.1791,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 7.7238,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 7.7238,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 9.2686,
+      "type": "bar",
+      "label": "bar_7"
+    },
+    {
+      "time": 9.6548,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 9.6548,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 10.8134,
+      "type": "bar",
+      "label": "bar_8"
+    },
+    {
+      "time": 12.3581,
+      "type": "bar",
+      "label": "bar_9"
+    },
+    {
+      "time": 13.5167,
+      "type": "section",
+      "label": "outro"
+    },
+    {
+      "time": 13.9029,
+      "type": "bar",
+      "label": "bar_10"
+    }
+  ]
+}

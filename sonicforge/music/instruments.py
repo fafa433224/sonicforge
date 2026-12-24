@@ -513,6 +513,61 @@ def timpani(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.8,
     return normalize(y, 0.8) * vel
 
 
+def reese_lead(freq: float, dur: float, sr: int, vel: float = 0.75, seed: int = 0, **_) -> np.ndarray:
+    """Wide aggressive detuned supersaw lead with resonant filter sweep."""
+    n = samples(dur, sr)
+    y = supersaw(freq, n, sr, voices=7, detune_cents=28.0, stereo=True, seed=seed)
+    y = sweep_filter(y, sr, max(220.0, freq * 2.2), min(9000.0, freq * (8.0 + 4.0 * vel)), "lowpass", 1.15)
+    y = drive(y, 1.5 + 0.8 * vel, "tube", asym=0.14, oversample=2, sr=sr)
+    env = adsr(n, sr, 0.012, 0.14, 0.75, min(0.18, dur * 0.25))
+    return (y * env[:, None] * vel * 0.72).astype(np.float32)
+
+
+def trap_bell(freq: float, dur: float, sr: int, vel: float = 0.7, seed: int = 0, **_) -> np.ndarray:
+    """Dark crystalline FM bell favored in trap, drill & dark phonk hooks."""
+    y = fm(freq, max(dur, 0.45), sr, ratios=(3.5, 1.0, 2.0),
+           indices=(2.4 + 1.5 * vel, 0.8, 0.35),
+           index_decays=(0.18, 0.25, 0.14),
+           amp_env=(0.002, 0.08, 0.18, max(0.32, dur * 0.7)),
+           stereo=True, seed=seed)
+    y = y + 0.25 * fm(freq * 2.0, max(dur, 0.45), sr, ratios=(2.0, 1.0),
+                      indices=(1.2, 0.4), index_decays=(0.12, 0.18),
+                      amp_env=(0.002, 0.05, 0.1, 0.22), stereo=True, seed=seed + 5)
+    return (highpass(y, sr, 240.0, 0.7) * vel * 0.82).astype(np.float32)
+
+
+def acid_303(freq: float, dur: float, sr: int, vel: float = 0.8, seed: int = 0, **_) -> np.ndarray:
+    """Squelchy TB-303-inspired resonant acid bass/lead."""
+    n = samples(dur, sr)
+    y = saw(freq, n, sr)
+    y = sweep_filter(y, sr, min(6800.0, freq * (5.5 + 5.0 * vel)), max(120.0, freq * 1.4), "lowpass", 4.6)
+    y = drive(y, 2.2 + 1.2 * vel, "tube", asym=0.16, oversample=2, sr=sr)
+    env = adsr(n, sr, 0.003, 0.09, 0.45, 0.06)
+    return (y * env * vel * 0.75).astype(np.float32)
+
+
+def fm_pluck(freq: float, dur: float, sr: int, vel: float = 0.7, seed: int = 0, **_) -> np.ndarray:
+    """Snappy modern pop/house FM pluck."""
+    y = fm(freq, max(dur, 0.2), sr, ratios=(2.0, 1.0),
+           indices=(1.8 + 1.5 * vel, 0.5),
+           index_decays=(0.07, 0.12),
+           amp_env=(0.002, 0.09, 0.12, 0.12),
+           stereo=True, seed=seed)
+    return (y * vel * 0.85).astype(np.float32)
+
+
+def choir_pad(freq: float, dur: float, sr: int, vel: float = 0.65, seed: int = 0, **_) -> np.ndarray:
+    """Lush wide formant-filtered ethereal choir pad for trailers & sad lo-fi."""
+    n = samples(dur, sr)
+    y = supersaw(freq, n, sr, voices=5, detune_cents=16.0, stereo=True, seed=seed)
+    f1 = bandpass(y, sr, 650.0, 2.6) * 0.7
+    f2 = bandpass(y, sr, 1180.0, 3.2) * 0.45
+    f3 = bandpass(y, sr, 2600.0, 3.8) * 0.2
+    out = f1 + f2 + f3
+    env = adsr(n, sr, min(0.35, dur * 0.3), 0.25, 0.82, min(0.45, dur * 0.35))
+    return (out * env[:, None] * vel * 0.95).astype(np.float32)
+
+
 # --------------------------------------------------------------------------------------
 # Instrument registry
 # --------------------------------------------------------------------------------------
@@ -523,17 +578,22 @@ INSTRUMENTS: dict[str, Callable] = {
     "pluck_bass": pluck_bass,
     "fm_bass": fm_bass,
     "log_drum": log_drum,
+    "acid_303": acid_303,
     "saw_pad": saw_pad,
     "string_pad": string_pad,
     "supersaw_chord": supersaw_chord,
     "choir": choir,
+    "choir_pad": choir_pad,
     "brass": brass,
     "lead_saw": lead_saw,
     "supersaw_lead": supersaw_lead,
+    "reese_lead": reese_lead,
     "lead_square": lead_square,
     "phonk_cowbell": phonk_cowbell,
+    "trap_bell": trap_bell,
     "pluck": pluck,
     "pluck_synth": pluck_synth,
+    "fm_pluck": fm_pluck,
     "marimba": marimba,
     "kalimba": kalimba,
     "music_box": music_box,

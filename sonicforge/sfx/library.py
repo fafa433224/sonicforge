@@ -1861,6 +1861,203 @@ def viral_sfx(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
         return chime(sr, seed, dur, notes=(783.99, 1174.66, 1567.98), spacing=0.055,
                      decay=0.4, shimmer=0.22, verb=0.26)
 
+    if kind == "bruh_horn":
+        # Classic comedic low downward brass/saw groan.
+        f = np.geomspace(118.0, 68.0, n)
+        y = supersaw(118.0, n, sr, voices=5, detune_cents=24.0, stereo=True, seed=seed) * 0.45
+        y += np.sin(TWO_PI * np.cumsum(f) / sr)[:, None] * 0.75
+        y = lowpass(drive(y, 2.2, "tube", asym=0.16, oversample=2, sr=sr), sr, 680.0, 1.4)
+        env = np.sin(math.pi * np.clip(t / max(dur, 0.05), 0.0, 1.0)) ** 0.55
+        return _finish(_with_reverb(y * env[:, None], sr, "tight_room", 0.2, seed), sr, 0.9)
+
+    if kind == "sad_trombone":
+        # Wah-wah-wah-waaaah downward comedic brass progression.
+        y = np.zeros((n, 2), dtype=np.float64)
+        notes = [(0.0, 0.22, 233.08, 220.0), (0.24, 0.22, 220.0, 207.65),
+                 (0.48, 0.22, 207.65, 196.0), (0.72, max(0.35, dur - 0.74), 196.0, 174.61)]
+        for idx, (st, nd, f0, f1) in enumerate(notes):
+            sn = _n(nd, sr)
+            if sn < 8:
+                continue
+            tt = np.arange(sn) / sr
+            fc = np.geomspace(f0, f1, sn) if idx == 3 else np.full(sn, f0)
+            if idx == 3:
+                fc = fc * (1.0 + 0.018 * np.sin(TWO_PI * 5.2 * tt))
+            ph = TWO_PI * np.cumsum(fc) / sr
+            sig = np.sin(ph) * 0.55 + np.sin(2 * ph) * 0.32 + np.sin(3 * ph) * 0.18 + np.sin(4 * ph) * 0.08
+            sig = sweep_filter(sig, sr, 1650.0, 950.0, "lowpass", 1.3)
+            env = (1.0 - np.exp(-tt / 0.018)) * np.exp(-tt / max(nd * (1.2 if idx == 3 else 0.9), 0.08))
+            place(y, stereoize(sig * env, sr, 0.3, seed + idx), _n(st, sr))
+        return _finish(_with_reverb(y, sr, "hall", 0.24, seed), sr, 0.88)
+
+    if kind == "tada_fanfare":
+        return chime(sr, seed, dur, notes=(523.25, 659.25, 783.99, 1046.5), spacing=0.06,
+                     decay=0.85, shimmer=0.32, verb=0.34)
+
+    if kind == "sparkle_magic":
+        y = np.zeros((n, 2), dtype=np.float64)
+        scale_f = (1046.5, 1174.66, 1318.5, 1567.98, 1760.0, 2093.0, 2637.0, 3135.96)
+        for i in range(12):
+            st = rng.uniform(0.0, max(0.05, dur * 0.68))
+            f = float(rng.choice(scale_f))
+            gn = max(16, min(n - _n(st, sr), _n(rng.uniform(0.18, 0.5), sr)))
+            if gn < 16:
+                continue
+            tt = np.arange(gn) / sr
+            sig = (np.sin(TWO_PI * f * tt) + 0.35 * np.sin(TWO_PI * f * 2.0 * tt)) * np.exp(-tt / 0.12)
+            sig *= (1.0 - np.exp(-tt / 0.004))
+            place(y, pan(sig * rng.uniform(0.25, 0.65), rng.uniform(-0.85, 0.85)), _n(st, sr))
+        return _finish(reverb(y, sr, size="shimmer", mix=0.52, seed=seed), sr, 0.86)
+
+    if kind == "heartbeat_fast":
+        y = np.zeros(n, dtype=np.float64)
+        period = max(0.28, dur / 4.2)
+        cur = 0.0
+        while cur < dur - 0.12:
+            for offset, f0, amp in ((0.0, 82.0, 1.0), (0.13, 68.0, 0.72)):
+                st = _n(cur + offset, sr)
+                ln = min(n - st, _n(0.18, sr))
+                if ln > 8 and st < n:
+                    tt = np.arange(ln) / sr
+                    f = np.geomspace(f0, 34.0, ln)
+                    hit = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-tt / 0.055) * (1.0 - np.exp(-tt / 0.004))
+                    y[st:st + ln] += hit * amp
+            cur += period
+        y = lowpass(drive(y, 1.8, "tanh", oversample=2, sr=sr), sr, 240.0, 0.8)
+        return _finish(stereoize(y, sr, 0.18, seed), sr, 0.9)
+
+    if kind == "applause_burst":
+        y = np.zeros((n, 2), dtype=np.float64)
+        n_claps = max(24, int(dur * 65))
+        for i in range(n_claps):
+            st = _n(rng.uniform(0.0, max(0.05, dur * 0.88)), sr)
+            if st >= n - 16:
+                continue
+            c = clap(sr, 0.11, bursts=2, decay=0.04, brightness=rng.uniform(0.4, 0.85), seed=seed + i)
+            env_g = math.sin(math.pi * min(1.0, (st / max(1, n)))) ** 0.5
+            place(y, pan(c * env_g * rng.uniform(0.25, 0.75), rng.uniform(-0.9, 0.9)), st)
+        return _finish(_with_reverb(y, sr, "hall", 0.34, seed), sr, 0.85)
+
+    if kind == "glass_shatter_hit":
+        y = np.zeros((n, 2), dtype=np.float64)
+        burst = highpass(noise(min(n, _n(0.14, sr)), "white", rng, seed), sr, 2200.0)
+        burst *= np.exp(-np.arange(len(burst)) / (0.03 * sr))
+        place(y, stereoize(burst * 0.9, sr, 0.8, seed), 0)
+        for i in range(28):
+            st = _n(rng.uniform(0.0, max(0.04, dur * 0.72)), sr)
+            ln = min(n - st, _n(rng.uniform(0.04, 0.28), sr))
+            if ln < 8:
+                continue
+            f = rng.uniform(2200.0, 7600.0)
+            tt = np.arange(ln) / sr
+            shard = (np.sin(TWO_PI * f * tt) + 0.45 * np.sin(TWO_PI * f * 1.63 * tt)) * np.exp(-tt / rng.uniform(0.015, 0.08))
+            place(y, pan(shard * rng.uniform(0.15, 0.45), rng.uniform(-0.95, 0.95)), st)
+        return _finish(_with_reverb(y, sr, "tight_room", 0.24, seed), sr, 0.88)
+
+    if kind == "glitch_transition":
+        src = supersaw(196.0, n, sr, voices=5, detune_cents=26.0, stereo=True, seed=seed) * 0.45
+        src += sweep_filter(_stereo_noise(n, sr, "white", seed + 4), sr, 300.0, 9500.0, "bandpass", 1.1) * 0.55
+        src = bitcrush(src, bits=5.5, downsample=5, mix=0.72)
+        src = stutter_fx(src, sr, bpm=150.0, division=0.125, repeats=6, start_frac=0.25)
+        u = np.clip(t / max(dur, 1e-3), 0.0, 1.0)
+        env = np.sin(math.pi * u) ** 0.7
+        return _finish(stereo_imager(src * env[:, None], sr, width=1.35, bass_mono_hz=120.0), sr, 0.88)
+
+    if kind == "whip_pan":
+        w = whoosh(sr, seed, dur, f_start=320.0, f_end=6400.0, curve=1.8, air_amount=0.85,
+                   pan_from=-0.95, pan_to=0.95)
+        return _finish(stereo_imager(w, sr, width=1.3, bass_mono_hz=110.0), sr, 0.88)
+
+    if kind == "swoosh_soft":
+        w = whoosh(sr, seed, dur, f_start=240.0, f_end=2600.0, curve=1.3, air_amount=0.65,
+                   pan_from=-0.65, pan_to=0.65)
+        return _finish(lowpass(w, sr, 4200.0, 0.7), sr, 0.8)
+
+    if kind == "phone_vibrate":
+        y = np.zeros(n, dtype=np.float64)
+        for st_s, en_s in ((0.0, 0.36), (0.5, 0.86)):
+            i0, i1 = _n(st_s, sr), min(n, _n(en_s, sr))
+            if i1 > i0 + 8:
+                tt = np.arange(i1 - i0) / sr
+                buzz = (np.sin(TWO_PI * 165.0 * tt) + 0.4 * np.sin(TWO_PI * 330.0 * tt))
+                buzz *= (0.7 + 0.3 * np.sin(TWO_PI * 28.0 * tt))
+                buzz *= np.sin(math.pi * np.linspace(0.0, 1.0, len(tt))) ** 0.25
+                y[i0:i1] += buzz
+        return _finish(stereoize(bandpass(y, sr, 240.0, 1.2), sr, 0.15, seed), sr, 0.85)
+
+    if kind == "sms_sent":
+        u = np.clip(t / max(dur, 0.05), 0.0, 1.0)
+        f = np.geomspace(460.0, 1680.0, n)
+        y = np.sin(TWO_PI * np.cumsum(f) / sr) * np.sin(math.pi * u) ** 0.85
+        return _finish(stereoize(y, sr, 0.25, seed), sr, 0.82)
+
+    if kind == "money_rain":
+        y = np.zeros((n, 2), dtype=np.float64)
+        for i in range(14):
+            st = _n(rng.uniform(0.0, max(0.05, dur * 0.78)), sr)
+            ln = min(n - st, _n(rng.uniform(0.16, 0.38), sr))
+            if ln < 8:
+                continue
+            tt = np.arange(ln) / sr
+            f = rng.uniform(2100.0, 4800.0)
+            coin = (np.sin(TWO_PI * f * tt) + 0.55 * np.sin(TWO_PI * f * 1.49 * tt)) * np.exp(-tt / 0.09)
+            place(y, pan(coin * rng.uniform(0.2, 0.55), rng.uniform(-0.85, 0.85)), st)
+        return _finish(_with_reverb(y, sr, "plate", 0.26, seed), sr, 0.84)
+
+    if kind == "slot_jackpot":
+        y = np.zeros((n, 2), dtype=np.float64)
+        freqs = (523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98)
+        step = max(0.045, (dur * 0.6) / len(freqs))
+        for i, f in enumerate(freqs):
+            st = _n(i * step, sr)
+            ln = min(n - st, _n(0.45, sr))
+            if ln < 8:
+                continue
+            tt = np.arange(ln) / sr
+            sig = (np.sin(TWO_PI * f * tt) + 0.4 * np.sin(TWO_PI * f * 2.0 * tt)) * np.exp(-tt / 0.16)
+            place(y, pan(sig * 0.7, -0.5 + 1.0 * i / max(1, len(freqs) - 1)), st)
+        return _finish(_with_reverb(y, sr, "plate", 0.32, seed), sr, 0.85)
+
+    if kind == "boing_cartoon":
+        f = 180.0 + 420.0 * np.exp(-t / max(dur * 0.45, 0.05)) * (0.5 + 0.5 * np.sin(TWO_PI * 14.0 * t))
+        y = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-t / max(dur * 0.55, 0.08))
+        return _finish(stereoize(y, sr, 0.25, seed), sr, 0.88)
+
+    if kind == "bonk_hit":
+        f = np.geomspace(520.0, 195.0, n)
+        y = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-t / 0.075)
+        y += 0.38 * np.sin(TWO_PI * 840.0 * t) * np.exp(-t / 0.032)
+        y = drive(y, 1.9, "tube", asym=0.14, oversample=2, sr=sr)
+        return _finish(_with_reverb(stereoize(y, sr, 0.25, seed), sr, "tight_room", 0.18, seed), sr, 0.9)
+
+    if kind == "slap_punch":
+        burst = bandpass(noise(n, "white", rng, seed), sr, 1850.0, 0.8) * np.exp(-t / 0.025)
+        thump = np.sin(TWO_PI * np.cumsum(np.geomspace(190.0, 52.0, n)) / sr) * np.exp(-t / 0.065)
+        y = drive(burst * 0.95 + thump * 0.8, 2.2, "tanh", oversample=2, sr=sr)
+        return _finish(_with_reverb(stereoize(y, sr, 0.35, seed), sr, "tight_room", 0.2, seed), sr, 0.92)
+
+    if kind == "thunder_crack":
+        crack = highpass(noise(n, "white", rng, seed), sr, 1400.0) * np.exp(-t / 0.08)
+        rumble = lowpass(noise(n, "brown", rng, seed + 1), sr, 240.0, 0.8) * np.exp(-t / max(dur * 0.55, 0.3))
+        mod = 0.65 + 0.35 * np.sin(TWO_PI * 3.1 * t + rng.uniform(0, 6))
+        y = stereoize(crack * 0.85 + rumble * mod * 1.4, sr, 0.9, seed)
+        return _finish(_with_reverb(y, sr, "stadium", 0.45, seed), sr, 0.9)
+
+    if kind == "radio_tune":
+        nz = bandpass(noise(n, "white", rng, seed), sr, 1800.0, 1.5) * 0.45
+        sweep_f = 600.0 + 1800.0 * np.abs(np.sin(TWO_PI * 2.8 * t))
+        whistle = np.sin(TWO_PI * np.cumsum(sweep_f) / sr) * 0.35
+        y = bitcrush(nz + whistle, bits=6.5, downsample=3, mix=0.55)
+        return _finish(stereoize(bandpass(y, sr, 1650.0, 0.9), sr, 0.4, seed), sr, 0.8)
+
+    if kind == "power_chord_hit":
+        y = np.zeros((n, 2), dtype=np.float64)
+        for ratio, g in ((1.0, 0.7), (1.498, 0.55), (2.0, 0.4)):
+            y += supersaw(110.0 * ratio, n, sr, voices=5, detune_cents=16.0, stereo=True, seed=seed + int(ratio * 10)) * g
+        y = drive(y, 3.0, "tube", asym=0.18, oversample=2, sr=sr)
+        y = lowpass(y, sr, 3600.0, 0.85) * np.exp(-t / max(dur * 0.55, 0.25))[:, None]
+        return _finish(_with_reverb(y, sr, "stadium", 0.28, seed), sr, 0.9)
+
     return viral_sfx(sr, seed, dur, kind="vine_boom")
 
 
@@ -2140,6 +2337,26 @@ _sfx("heart_slowmo", viral_sfx, ["viral", "foley"], kind="heart_slowmo", dur=1.8
 _sfx("page_flip", viral_sfx, ["viral", "foley"], kind="page_flip", dur=0.35)
 _sfx("marker_write", viral_sfx, ["viral", "foley"], kind="marker_write", dur=0.8)
 _sfx("notification_modern", viral_sfx, ["viral", "ui", "chime"], kind="notification_modern", dur=0.95)
+_sfx("bruh_horn", viral_sfx, ["viral", "comedy", "meme"], kind="bruh_horn", dur=0.85)
+_sfx("sad_trombone", viral_sfx, ["viral", "comedy", "meme"], kind="sad_trombone", dur=1.65)
+_sfx("tada_fanfare", viral_sfx, ["viral", "chime", "stinger"], kind="tada_fanfare", dur=1.6)
+_sfx("sparkle_magic", viral_sfx, ["viral", "chime", "magic"], kind="sparkle_magic", dur=1.5)
+_sfx("heartbeat_fast", viral_sfx, ["viral", "foley", "tension"], kind="heartbeat_fast", dur=1.8)
+_sfx("applause_burst", viral_sfx, ["viral", "crowd", "comedy"], kind="applause_burst", dur=1.8)
+_sfx("glass_shatter_hit", viral_sfx, ["viral", "impact", "glass"], kind="glass_shatter_hit", dur=1.1)
+_sfx("glitch_transition", viral_sfx, ["viral", "transition", "glitch"], kind="glitch_transition", dur=0.75)
+_sfx("whip_pan", viral_sfx, ["viral", "transition", "whoosh"], kind="whip_pan", dur=0.45)
+_sfx("swoosh_soft", viral_sfx, ["viral", "transition", "whoosh"], kind="swoosh_soft", dur=0.55)
+_sfx("phone_vibrate", viral_sfx, ["viral", "ui", "foley"], kind="phone_vibrate", dur=1.0)
+_sfx("sms_sent", viral_sfx, ["viral", "ui", "pop"], kind="sms_sent", dur=0.25)
+_sfx("money_rain", viral_sfx, ["viral", "chime", "foley"], kind="money_rain", dur=1.2)
+_sfx("slot_jackpot", viral_sfx, ["viral", "chime", "game"], kind="slot_jackpot", dur=1.4)
+_sfx("boing_cartoon", viral_sfx, ["viral", "comedy", "meme"], kind="boing_cartoon", dur=0.65)
+_sfx("bonk_hit", viral_sfx, ["viral", "comedy", "meme", "impact"], kind="bonk_hit", dur=0.35)
+_sfx("slap_punch", viral_sfx, ["viral", "impact", "comedy"], kind="slap_punch", dur=0.4)
+_sfx("thunder_crack", viral_sfx, ["viral", "impact", "weather"], kind="thunder_crack", dur=2.2)
+_sfx("radio_tune", viral_sfx, ["viral", "transition", "glitch"], kind="radio_tune", dur=1.0)
+_sfx("power_chord_hit", viral_sfx, ["viral", "impact", "stinger"], kind="power_chord_hit", dur=1.4)
 _alias("cha_ching", "cash_register")
 _alias("bleep", "censor_bleep")
 _alias("scratch", "record_scratch")
@@ -2150,6 +2367,13 @@ _alias("correct", "correct_chime")
 _alias("wrong", "wrong_buzzer")
 _alias("buzzer", "wrong_buzzer")
 _alias("levelup", "level_up")
+_alias("bruh", "bruh_horn")
+_alias("tada", "tada_fanfare")
+_alias("sparkle", "sparkle_magic")
+_alias("bonk", "bonk_hit")
+_alias("slap", "slap_punch")
+_alias("boing", "boing_cartoon")
+_alias("whip", "whip_pan")
 
 # --- viral creator ambiences ---
 for _kind, _name in (
@@ -2195,8 +2419,9 @@ def generate_sfx(name: str, seed: int = 0, duration: float | None = None,
     audio = fn(sr=sr, seed=seed, dur=dur, **params)
     audio = as_stereo(np.asarray(audio, dtype=np.float64))
     audio *= clamp(intensity, 0.05, 2.0)
-    if peak(audio) > 0.98:
-        audio = normalize(audio, 0.95)
+    from ..core.fx import limit_true_peak
+    if peak(audio) > 0.90:
+        audio = limit_true_peak(audio, sr, ceiling_db=-0.6, oversample=4)
     return fade_edges(audio, sr, 0.002, 0.02)
 
 

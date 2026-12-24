@@ -146,6 +146,12 @@ CATEGORY_MAP = {
     "slowmo": "heart_slowmo", "marker": "marker_write", "page_flip": "page_flip",
     "vinyl": "ambience_vinyl", "lofi": "ambience_lofi_room", "cafe": "ambience_coffee_shop",
     "coffee": "ambience_coffee_shop", "crickets": "ambience_night_crickets",
+    "bruh": "bruh_horn", "trombone": "sad_trombone", "tada": "tada_fanfare",
+    "fanfare": "tada_fanfare", "sparkle": "sparkle_magic", "magic": "sparkle_magic",
+    "whip": "whip_pan", "swoosh": "swoosh_soft", "boing": "boing_cartoon",
+    "bonk": "bonk_hit", "slap": "slap_punch", "thunder": "thunder_crack",
+    "jackpot": "slot_jackpot", "slot": "slot_jackpot", "radio": "radio_tune",
+    "sms": "sms_sent", "shatter": "glass_shatter_hit",
 }
 
 # Material words influence impact/glass/wood timbres when the base supports it.

@@ -211,6 +211,7 @@ def render_scene(duration: float, events: list[dict], music: dict | bool | None 
 
 def capabilities() -> dict:
     """Machine-readable capability catalog for agents and documentation."""
+    from ..core.pro_dsp import pro_capabilities
     from ..music import get_genres, get_moods, list_capabilities as music_caps
     from ..music.instruments import list_instruments
     from ..sfx import list_tags
@@ -225,6 +226,7 @@ def capabilities() -> dict:
         "genres": get_genres(),
         "moods": get_moods(),
         "music": music_caps(),
+        "pro_libraries": pro_capabilities(),
         "formats": ["wav", "flac", "ogg", "mp3", "opus"],
         "sample_rates": [22050, 24000, 32000, 44100, 48000, 88200, 96000],
         "max_duration_seconds": 3600,

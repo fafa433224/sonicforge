@@ -436,25 +436,34 @@ def cascade_filter(x: np.ndarray, sr: int, kind: str = "lowpass", fc: float = 10
 # Waveshaping / modulation
 # --------------------------------------------------------------------------------------
 def drive(x: np.ndarray, amount: float = 1.0, kind: str = "tanh",
-          asym: float = 0.0) -> np.ndarray:
-    """Waveshaper (``tanh``, ``tube``, ``hard``, ``fold``). ``amount`` 0 = bypass."""
-    x = np.asarray(x, dtype=np.float64)
+          asym: float = 0.0, oversample: int = 1, sr: int = 48000) -> np.ndarray:
+    """Waveshaper (``tanh``, ``tube``, ``hard``, ``fold``). ``amount`` 0 = bypass.
+
+    Set ``oversample=2`` or ``4`` to eliminate harmonic aliasing on hot drives.
+    """
+    arr = np.asarray(x, dtype=np.float64)
     amount = max(float(amount), 0.0)
     if amount < 1e-6:
-        return x.astype(np.float32)
-    if kind == "tanh":
-        y = np.tanh(amount * x)
-        y = y / max(math.tanh(min(amount, 20.0)), 1e-6)
-    elif kind == "tube":
-        y = np.tanh(amount * (x + asym * x * x))
-        y = y / max(math.tanh(min(amount * (1.0 + abs(asym)), 20.0)), 1e-6)
-    elif kind == "hard":
-        y = np.clip(x * amount, -1.0, 1.0)
-    elif kind == "fold":
-        y = np.sin(amount * x * math.pi * 0.5)
-    else:
+        return arr.astype(np.float32)
+
+    def _shape(sig: np.ndarray) -> np.ndarray:
+        s = np.asarray(sig, dtype=np.float64)
+        if kind == "tanh":
+            y = np.tanh(amount * s)
+            return y / max(math.tanh(min(amount, 20.0)), 1e-6)
+        if kind == "tube":
+            y = np.tanh(amount * (s + asym * s * s))
+            return y / max(math.tanh(min(amount * (1.0 + abs(asym)), 20.0)), 1e-6)
+        if kind == "hard":
+            return np.clip(s * amount, -1.0, 1.0)
+        if kind == "fold":
+            return np.sin(amount * s * math.pi * 0.5)
         raise ValueError(f"unknown drive kind {kind!r}")
-    return y.astype(np.float32)
+
+    if oversample > 1 and len(arr) >= 16:
+        from .pro_dsp import oversample_process
+        return oversample_process(arr, sr, _shape, factor=int(oversample))
+    return _shape(arr).astype(np.float32)
 
 
 def soft_clip(x: np.ndarray, ceiling: float = 0.95) -> np.ndarray:
@@ -531,7 +540,7 @@ def exciter(x: np.ndarray, sr: int, cutoff: float = 3500.0, amount: float = 0.28
     if arr.size == 0 or amount <= 1e-6:
         return arr.astype(np.float32)
     hi = highpass(arr, sr, clamp(cutoff, 800.0, sr * 0.42), 0.707)
-    harm = drive(hi, drive_amt, "tube", asym=0.18)
+    harm = drive(hi, drive_amt, "tube", asym=0.18, oversample=2, sr=sr)
     harm = highpass(harm, sr, clamp(cutoff * 1.15, 1000.0, sr * 0.44), 0.707)
     return (arr + harm * clamp(amount, 0.0, 1.0)).astype(np.float32)
 

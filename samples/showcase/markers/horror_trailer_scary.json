@@ -1,0 +1,75 @@
+{
+  "title": "Scary Horror Trailer Cue in A# Phrygian",
+  "bpm": 78.617,
+  "duration": 14.0,
+  "bars": 5,
+  "genre": "horror_trailer",
+  "mood": "scary",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 1.908,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 3.0528,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 3.816,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 3.816,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 6.1055,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 7.6319,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 9.1583,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 9.5399,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 9.5399,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 12.2111,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 13.3559,
+      "type": "section",
+      "label": "outro"
+    }
+  ]
+}

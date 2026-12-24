@@ -1,0 +1,110 @@
+{
+  "title": "Uplifting Future Bass Cue in A Major",
+  "bpm": 143.799,
+  "duration": 14.0,
+  "bars": 9,
+  "genre": "future_bass",
+  "mood": "uplifting",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 1.669,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 1.8776,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 2.3552,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
+      "time": 3.338,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 3.7552,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 3.7552,
+      "type": "fx",
+      "label": "impact_soft"
+    },
+    {
+      "time": 5.007,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 6.676,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 7.5105,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 7.9881,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
+      "time": 8.345,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 9.3881,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 9.3881,
+      "type": "fx",
+      "label": "impact_soft"
+    },
+    {
+      "time": 9.3881,
+      "type": "fx",
+      "label": "sub_drop"
+    },
+    {
+      "time": 10.014,
+      "type": "bar",
+      "label": "bar_7"
+    },
+    {
+      "time": 11.683,
+      "type": "bar",
+      "label": "bar_8"
+    },
+    {
+      "time": 13.1434,
+      "type": "section",
+      "label": "outro"
+    },
+    {
+      "time": 13.352,
+      "type": "bar",
+      "label": "bar_9"
+    }
+  ]
+}

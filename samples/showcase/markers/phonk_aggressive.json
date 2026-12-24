@@ -1,0 +1,115 @@
+{
+  "title": "Aggressive Phonk Cue in G Phrygian",
+  "bpm": 160.439,
+  "duration": 14.0,
+  "bars": 10,
+  "genre": "phonk",
+  "mood": "aggressive",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 1.4959,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 1.8699,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 2.3397,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
+      "time": 2.9918,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 3.7397,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 3.7397,
+      "type": "fx",
+      "label": "impact_soft"
+    },
+    {
+      "time": 4.4877,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 5.9836,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 7.4795,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 7.4795,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 7.9494,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
+      "time": 8.9754,
+      "type": "bar",
+      "label": "bar_7"
+    },
+    {
+      "time": 9.3494,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 9.3494,
+      "type": "fx",
+      "label": "impact_soft"
+    },
+    {
+      "time": 9.3494,
+      "type": "fx",
+      "label": "sub_drop"
+    },
+    {
+      "time": 10.4713,
+      "type": "bar",
+      "label": "bar_8"
+    },
+    {
+      "time": 11.9672,
+      "type": "bar",
+      "label": "bar_9"
+    },
+    {
+      "time": 13.0891,
+      "type": "section",
+      "label": "outro"
+    },
+    {
+      "time": 13.4631,
+      "type": "bar",
+      "label": "bar_10"
+    }
+  ]
+}

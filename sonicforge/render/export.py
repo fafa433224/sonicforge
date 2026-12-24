@@ -40,12 +40,16 @@ def _k_weight(x: np.ndarray, sr: int) -> np.ndarray:
 
 
 def measure_lufs(x: np.ndarray, sr: int = SR_DEFAULT) -> float:
-    """Integrated loudness in LUFS (BS.1770-style, gated). Returns -inf for silence."""
+    """Integrated loudness in LUFS (BS.1770-4 via ``pyloudnorm`` when installed, else K-weighted fallback)."""
     x = np.asarray(x, dtype=np.float64)
     if x.ndim == 1:
         x = np.stack([x, x], axis=1)
     if len(x) == 0:
         return float("-inf")
+    from ..core.pro_dsp import measure_lufs_bs1770
+    pyln_val = measure_lufs_bs1770(x, sr)
+    if pyln_val is not None:
+        return pyln_val
     y = _k_weight(x, sr)
     block = max(1, int(0.4 * sr))
     step = max(1, block // 4)
@@ -191,6 +195,11 @@ def export_audio(path: str | Path, x: np.ndarray, sr: int = SR_DEFAULT,
     fmt = fmt.lower().lstrip(".")
     if fmt == "wav":
         return write_wav(path, x, sr, bits=bits, dither=True, seed=seed)
+    if fmt in ("flac", "ogg"):
+        from ..core.pro_dsp import write_audio_soundfile
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if write_audio_soundfile(str(path), x, sr, fmt=fmt):
+            return path
     if not _ffmpeg_available():
         fallback = path.with_suffix(".wav")
         if verbose:

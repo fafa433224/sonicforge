@@ -1,0 +1,80 @@
+{
+  "title": "Chill Cooking Jazz Cue in F Dorian",
+  "bpm": 100.823,
+  "duration": 14.0,
+  "bars": 6,
+  "genre": "cooking_jazz",
+  "mood": "chill",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 1.7853,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 2.3804,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 3.5706,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 3.5706,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 4.7608,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 7.1412,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 7.1412,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 8.9265,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 8.9265,
+      "type": "fx",
+      "label": "impact"
+    },
+    {
+      "time": 9.5216,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 11.902,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 12.4971,
+      "type": "section",
+      "label": "outro"
+    }
+  ]
+}

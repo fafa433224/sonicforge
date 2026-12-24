@@ -53,6 +53,25 @@ class Score:
     sections: list[dict] = field(default_factory=list)
     master: dict = field(default_factory=dict)
     title: str = ""
+    markers: list[dict] = field(default_factory=list)
+
+    def export_markers(self, path: str) -> str:
+        """Write beat, section, drop, and FX sync markers as JSON for video editors."""
+        import json
+        from pathlib import Path
+        out = Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "title": self.title,
+            "bpm": round(self.bpm, 3),
+            "duration": round(self.duration, 4),
+            "bars": self.bars,
+            "genre": self.genre,
+            "mood": self.mood,
+            "markers": self.markers,
+        }
+        out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        return str(out)
 
     def to_dict(self) -> dict:
         return {
@@ -67,6 +86,7 @@ class Score:
             "seed": self.seed,
             "title": self.title,
             "sections": self.sections,
+            "markers": self.markers,
             "master": self.master,
             "fx": self.fx,
             "tracks": [
@@ -369,6 +389,8 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
     master["brightness"] = bright_v
     if profile.get("vinyl"):
         master["vinyl"] = True
+    if electronic and duration >= 8.0:
+        master.setdefault("macro_filter", True)
     # Blend user/mood brightness into subtle tilt EQ.
     base_eq_high = float(master.get("eq_high", 0.0))
     master["eq_high"] = base_eq_high + (bright_v - base_bright) * 4.0
@@ -376,12 +398,30 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
     master.setdefault("ceiling", 0.95)
     master.setdefault("sidechain", 0.0)
 
+    # Build creator video-edit sync markers (sections, drops, FX hits, bar downbeats).
+    spb = 60.0 / bpm
+    markers: list[dict] = []
+    for sec in sections:
+        t_sec = round(sec["start_beat"] * spb, 4)
+        if t_sec <= duration:
+            kind = "drop" if sec["name"] in ("main", "main_2") else "section"
+            markers.append({"time": t_sec, "type": kind, "label": sec["name"]})
+    for ev in fx:
+        t_fx = round(float(ev["at"]), 4)
+        if t_fx <= duration:
+            markers.append({"time": t_fx, "type": "fx", "label": ev["name"]})
+    for bar in range(bars):
+        t_bar = round(bar * 4.0 * spb, 4)
+        if t_bar <= duration:
+            markers.append({"time": t_bar, "type": "bar", "label": f"bar_{bar + 1}"})
+    markers.sort(key=lambda m: m["time"])
+
     title = f"{mood_key.replace('_', ' ').title() or 'Cinematic'} {genre_key.replace('_', ' ').title()} Cue in {NOTE_NAMES[root_pc % 12]} {scale_name.replace('_', ' ').title()}"
     return Score(
         bpm=bpm, beats_per_bar=4.0, bars=bars, duration=float(duration),
         key_root=root_pc, scale=scale_name, genre=genre_key, mood=mood_key,
         seed=int(seed), tracks=tracks, fx=fx, sections=sections, master=master,
-        title=title,
+        title=title, markers=markers,
     )
 
 

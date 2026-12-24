@@ -35,8 +35,14 @@ dependencies = [
 
 [project.optional-dependencies]
 audio = ["soundfile>=0.12"]        # optional convenience reader
+pro = [
+  "soundfile>=0.12",
+  "soxr>=0.3",
+  "pyloudnorm>=0.1.1",
+  "pedalboard>=0.9",
+]
 plot = ["matplotlib>=3.7"]         # spectrograms / benchmark plots
-dev = ["pytest>=7.0", "soundfile>=0.12", "matplotlib>=3.7", "build>=1.0"]
+dev = ["pytest>=7.0", "soundfile>=0.12", "soxr>=0.3", "pyloudnorm>=0.1.1", "pedalboard>=0.9", "matplotlib>=3.7", "build>=1.0"]
 
 [project.scripts]
 sonicforge = "sonicforge.cli:main"
