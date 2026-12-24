@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environments / secrets
+.env
+.env.*
+*.pem
+*.key
+secrets/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node
+node_modules/
+
+# Local renders / test artifacts
+renders/
+test_*.wav
+test_*.mp3
+http_test.*
+http_audio.wav
+mcp_test.wav
+*.tmp.wav
+
+# Keep the shipped sample pack and manifest
+!samples/**

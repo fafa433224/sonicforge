@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sonicforge"
+version = "1.0.0"
+description = "Procedural, sample-free sound effects and film/game score engine for AI agents and humans"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "SonicForge contributors" }]
+keywords = [
+  "audio", "sound-effects", "sfx", "bgm", "procedural-audio", "synthesis",
+  "dsp", "game-audio", "film-scoring", "ai-agents", "mcp", "headless",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Topic :: Multimedia :: Sound/Audio",
+  "Topic :: Multimedia :: Sound/Audio :: Synthesis",
+  "Topic :: Scientific/Engineering",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+audio = ["soundfile>=0.12"]        # optional convenience reader
+plot = ["matplotlib>=3.7"]         # spectrograms / benchmark plots
+dev = ["pytest>=7.0", "soundfile>=0.12", "matplotlib>=3.7", "build>=1.0"]
+
+[project.scripts]
+sonicforge = "sonicforge.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/your-org/sonicforge"
+Documentation = "https://github.com/your-org/sonicforge/tree/main/docs"
+Issues = "https://github.com/your-org/sonicforge/issues"
+Changelog = "https://github.com/your-org/sonicforge/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+include = ["sonicforge*"]
+
+[tool.setuptools.package-data]
+sonicforge = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.black]
+line-length = 100

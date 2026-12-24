@@ -1,0 +1,11 @@
+# Core runtime
+numpy>=1.24
+scipy>=1.10
+
+# Optional extras
+# soundfile>=0.12   # audio read/write convenience (FLAC/OGG/WAV)
+# matplotlib>=3.7   # spectrogram + benchmark plots
+# pytest>=7.0      # test suite
+
+# The MP3/FLAC/OGG exporters use the system `ffmpeg` binary when available,
+# and fall back to high-quality WAV otherwise. No Python package required.

@@ -1,0 +1,8 @@
+{
+  "name": "sonicforge-examples",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "basic": "node basic.mjs"
+  }
+}
