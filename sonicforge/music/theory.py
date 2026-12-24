@@ -257,34 +257,85 @@ def _family(scale_name: str) -> str:
     return "major" if 4 in pcs else "minor"
 
 
+_VIRAL_PROGRESSIONS = {
+    "major": [
+        (0, 4, 5, 3),  # I - V - vi - IV (pop/vlog/uplift anthem)
+        (5, 3, 0, 4),  # vi - IV - I - V (emotional viral hook)
+        (0, 5, 3, 4),  # I - vi - IV - V (classic nostalgic)
+        (3, 0, 4, 5),  # IV - I - V - vi (cinematic lift)
+        (0, 2, 3, 4),  # I - iii - IV - V (bright anime/corporate)
+        (1, 4, 0, 5),  # ii - V - I - vi (smooth jazz/lofi)
+        (3, 4, 2, 5),  # IV - V - iii - vi (royal road / J-pop / anime hype)
+    ],
+    "minor": [
+        (0, 5, 2, 6),  # i - VI - III - VII (epic viral minor)
+        (0, 6, 5, 4),  # i - VII - VI - V (Andalusian / phonk / hype)
+        (0, 3, 6, 2),  # i - iv - VII - III (dramatic cinematic)
+        (0, 5, 3, 4),  # i - VI - iv - v (emotional trap/rnb)
+        (0, 6, 5, 6),  # i - VII - VI - VII (driving synthwave/action)
+        (0, 3, 5, 4),  # i - iv - VI - v (dark drill/trap)
+        (5, 6, 0, 0),  # VI - VII - i - i (heroic resolve)
+    ],
+    "phrygian": [
+        (0, 1, 0, 6),  # i - II - i - VII (menacing phonk/cyberpunk/drill)
+        (0, 1, 6, 0),  # i - II - VII - i (dark tension)
+        (0, 5, 1, 0),  # i - VI - II - i (exotic cinematic)
+    ],
+    "dorian": [
+        (0, 3, 0, 3),  # i - IV - i - IV (smooth lofi/house/amapiano)
+        (0, 2, 3, 0),  # i - III - IV - i (soulful rnb/garage)
+        (0, 6, 3, 0),  # i - VII - IV - i (groovy funk/chill)
+    ],
+}
+
+
 def generate_progression(rng: np.random.Generator, root_pc: int, scale_name: str,
                          length: int = 4, cadence: bool = True,
                          sevenths: bool = False) -> list[dict]:
-    """Generate a functional chord progression (one chord per bar)."""
-    family = _family(scale_name)
-    table = _TRANSITIONS[family]
-    degree = 0
-    degrees = []
-    for i in range(max(1, int(length))):
-        degrees.append(degree)
-        if i == length - 1:
-            break
-        options = [d for d in table.get(degree, [0]) if d != degree]
-        if not options:
-            options = [0]
-        # Slight preference for strong root motion.
-        weights = [1.0] * len(options)
-        if cadence and i == length - 2:
-            if 4 in options:
-                weights[options.index(4)] = 2.0
-            if 3 in options:
-                weights[options.index(3)] = 1.5
-        degree = int(rng.choice(options, p=np.array(weights) / sum(weights)))
+    """Generate a functional chord progression (one chord per bar).
+
+    For cues of 4+ bars, builds a catchy repeating 4-bar viral hook loop
+    (with subtle turnaround variation) instead of a wandering random walk.
+    Always resolves to the tonic when ``cadence=True``.
+    """
+    n_bars = max(1, int(length))
+    res_scale = resolve_scale(scale_name)
+    family = _family(res_scale)
+
+    if n_bars >= 4:
+        if res_scale in ("phrygian", "phrygian_dominant") and rng.random() < 0.75:
+            bank = _VIRAL_PROGRESSIONS["phrygian"]
+        elif res_scale == "dorian" and rng.random() < 0.75:
+            bank = _VIRAL_PROGRESSIONS["dorian"]
+        else:
+            bank = _VIRAL_PROGRESSIONS[family]
+        base = list(bank[int(rng.integers(0, len(bank)))])
+        degrees: list[int] = []
+        for i in range(n_bars):
+            d = base[i % 4]
+            if i % 8 == 7 and not (cadence and i == n_bars - 1):
+                d = 4 if family == "major" else int(rng.choice([4, 6]))
+            degrees.append(d)
+    else:
+        table = _TRANSITIONS[family]
+        degree = 0
+        degrees = []
+        for i in range(n_bars):
+            degrees.append(degree)
+            if i == n_bars - 1:
+                break
+            options = [d for d in table.get(degree, [0]) if d != degree] or [0]
+            weights = [1.0] * len(options)
+            if cadence and i == n_bars - 2:
+                if 4 in options:
+                    weights[options.index(4)] = 2.0
+                if 3 in options:
+                    weights[options.index(3)] = 1.5
+            degree = int(rng.choice(options, p=np.array(weights) / sum(weights)))
+
     if cadence and len(degrees) > 1:
         degrees[-1] = 0
-        if len(degrees) >= 3 and rng.random() < 0.55:
-            degrees[-2] = 4 if 4 in table.get(degrees[-3], [4]) else 3
-    return [chord_from_degree(root_pc, scale_name, d, sevenths) for d in degrees]
+    return [chord_from_degree(root_pc, res_scale, d, sevenths) for d in degrees]
 
 
 # --------------------------------------------------------------------------------------
@@ -369,38 +420,91 @@ def generate_melody(rng: np.random.Generator, chords: Sequence[dict], scale_name
                     root_pc: int, bars: int, register: tuple[int, int] = (60, 84),
                     density: float = 0.6, syncopation: float = 0.25,
                     motif: bool = True) -> list[Note]:
-    """Generate a singable melody that follows the chords and a repeatable motif."""
+    """Generate a catchy, singable motif-driven melody following the chords."""
     low, high = register
     pcs_scale = scale_pcs(root_pc, scale_name)
     events: list[Note] = []
     prev: int | None = None
     base_cells = _choose_cells(rng, density, syncopation)
+    alt_cells = _choose_cells(rng, density, syncopation)
+    motif_steps: list[int] = [
+        int(rng.choice([-3, -2, -2, -1, 0, 1, 1, 2, 2, 3, 4, -4]))
+        for _ in range(max(len(base_cells), len(alt_cells)) + 2)
+    ]
+
     for bar in range(int(bars)):
         chord = chords[bar % len(chords)]
-        cells = base_cells if (motif and bar % 2 == 0) else _choose_cells(rng, density, syncopation)
+        phrase_bar = bar % 4
+        cells = (base_cells if phrase_bar in (0, 2) else alt_cells) if motif else _choose_cells(rng, density, syncopation)
         bar_start = bar * 4.0
-        for beat, dur in cells:
+        for ci, (beat, dur) in enumerate(cells):
             strong = abs(beat - round(beat)) < 1e-6
             if prev is None:
-                midi = _nearest_chord_tone(chord["pcs"], 72, low, high)
-            elif strong and rng.random() < 0.68:
+                midi = _nearest_chord_tone(chord["pcs"], (low + high) * 0.52, low, high)
+            elif motif and phrase_bar == 2 and ci < len(motif_steps):
+                cand = _fit_scale(prev + motif_steps[ci], pcs_scale, low, high)
+                midi = _nearest_chord_tone(chord["pcs"], cand, low, high) if strong else cand
+            elif strong and rng.random() < 0.72:
                 midi = _nearest_chord_tone(chord["pcs"], prev, low, high)
             else:
-                step = float(rng.choice([-3, -2, -2, -1, -1, 1, 1, 2, 2, 3, 4, -4, 5, -5]))
+                step = motif_steps[ci % len(motif_steps)] if motif else int(
+                    rng.choice([-3, -2, -2, -1, -1, 1, 1, 2, 2, 3, 4, -4, 5, -5])
+                )
                 midi = _fit_scale(prev + step, pcs_scale, low, high)
+            if phrase_bar == 3 and ci == len(cells) - 1:
+                midi = _nearest_chord_tone(chord["pcs"], midi, low, high)
             if prev is not None and abs(midi - prev) > 9:
                 midi = _fit_scale(prev + (2 if midi > prev else -2), pcs_scale, low, high)
             prev = midi
-            vel = 0.68 + 0.1 * (1.0 if strong else 0.5) + rng.normal(0, 0.06)
+            vel = 0.68 + 0.12 * (1.0 if strong else 0.45) + rng.normal(0, 0.05)
             events.append(Note(bar_start + beat, max(0.25, dur * 0.92),
-                              int(midi), clamp(vel, 0.15, 1.0)))
+                               int(midi), clamp(vel, 0.15, 1.0)))
+    return events
+
+
+def generate_comping(rng: np.random.Generator, chords: Sequence[dict], bars: int,
+                     style: str = "chords", register: tuple[int, int] = (52, 74),
+                     vel: float = 0.58) -> list[Note]:
+    """Generate rhythmic chord comping / broken chords so keys complement the lead."""
+    low, high = register
+    events: list[Note] = []
+    prev: list[int] | None = None
+    patterns = {
+        "chords": ((0.0, 1.8), (2.0, 1.8)),
+        "offbeat": ((0.5, 0.45), (1.5, 0.45), (2.5, 0.45), (3.5, 0.45)),
+        "bounce": ((0.0, 0.7), (1.5, 0.45), (2.0, 0.7), (3.25, 0.55)),
+        "lofi": ((0.0, 2.25), (2.5, 1.4)),
+        "house": ((0.0, 0.4), (0.75, 0.4), (1.5, 0.4), (2.5, 0.4), (3.25, 0.4)),
+        "broken": ((0.0, 0.9), (0.5, 0.9), (1.0, 0.9), (2.0, 0.9), (2.5, 0.9), (3.0, 0.9)),
+    }
+    pat = patterns.get(style, patterns["chords"])
+    for bar in range(int(bars)):
+        chord = chords[bar % len(chords)]
+        voicing = voice_chord(chord["pcs"], chord["bass_pc"], prev, low, high)
+        prev = voicing
+        upper = voicing[1:] if len(voicing) > 3 else voicing
+        bar_start = bar * 4.0
+        if style == "broken" and upper:
+            for i, (beat, dur) in enumerate(pat):
+                midi = upper[i % len(upper)]
+                v = clamp(vel * (0.95 if i % 3 == 0 else 0.75) + rng.normal(0, 0.04), 0.15, 1.0)
+                events.append(Note(bar_start + beat, dur, int(midi), v,
+                                   pan=float(np.clip(-0.18 + 0.12 * (i % len(upper)), -0.45, 0.45))))
+        else:
+            for bi, (beat, dur) in enumerate(pat):
+                accent = 1.0 if bi == 0 else 0.82
+                for vi, midi in enumerate(upper):
+                    strum = vi * 0.014
+                    v = clamp(vel * accent * (0.9 + 0.1 * (vi / max(len(upper), 1))) + rng.normal(0, 0.04), 0.15, 1.0)
+                    events.append(Note(bar_start + beat + strum, max(0.2, dur - strum),
+                                       int(midi), v, pan=float(np.clip(-0.2 + 0.15 * vi, -0.4, 0.4))))
     return events
 
 
 # --------------------------------------------------------------------------------------
 # Bass
 # --------------------------------------------------------------------------------------
-_BASS_STYLES = ("root_fifth", "walking", "syncopated", "sub", "arpeggio", "drone")
+_BASS_STYLES = ("root_fifth", "walking", "syncopated", "sub", "arpeggio", "drone", "house_offbeat", "log_drum")
 
 
 def generate_bass(rng: np.random.Generator, chords: Sequence[dict], bars: int,
@@ -418,6 +522,15 @@ def generate_bass(rng: np.random.Generator, chords: Sequence[dict], bars: int,
         bar_start = bar * 4.0
         if style == "sub":
             events.append(Note(bar_start, 4.0, root, 0.85))
+        elif style == "house_offbeat":
+            for beat in (0.5, 1.5, 2.5, 3.5):
+                midi = root if beat in (0.5, 1.5, 2.5) else (fifth if rng.random() < 0.4 else root)
+                events.append(Note(bar_start + beat, 0.42, midi, 0.84))
+        elif style == "log_drum":
+            pattern = ((0.0, 0.65, root), (0.75, 0.45, root), (1.5, 0.5, fifth),
+                       (2.5, 0.65, root), (3.25, 0.45, root + 12 if rng.random() < 0.35 else fifth))
+            for beat, dur, midi in pattern:
+                events.append(Note(bar_start + beat, dur, midi, 0.86 + rng.normal(0, 0.04)))
         elif style == "walking":
             for beat in range(4):
                 if beat == 0:
@@ -595,6 +708,53 @@ DRUM_STYLES: dict[str, dict] = {
         "snare": {8: 1.0},
         "hat": {i: 0.6 for i in range(16)},
         "openhat": {14: 0.25},
+        "swing": 0.0,
+    },
+    "jersey_club": {
+        "kick": {0: 1.0, 4: 0.95, 8: 0.95, 11: 0.92, 14: 0.92},
+        "clap": {4: 0.85, 12: 0.85},
+        "hat": {i: 0.45 for i in range(0, 16, 2)},
+        "swing": 0.04,
+    },
+    "uk_garage": {
+        "kick": {0: 0.95, 10: 0.82},
+        "snare": {4: 0.95, 12: 0.95},
+        "hat": {2: 0.8, 6: 0.8, 7: 0.45, 10: 0.8, 14: 0.8, 15: 0.45},
+        "openhat": {2: 0.35, 10: 0.35},
+        "shaker": {i: 0.4 for i in range(16)},
+        "ghost": True,
+        "swing": 0.16,
+    },
+    "brazilian_phonk": {
+        "kick": {0: 1.0, 3: 0.9, 6: 0.9, 8: 0.95, 11: 0.88, 14: 0.85},
+        "snare": {4: 0.75, 12: 0.85},
+        "cowbell": {0: 0.85, 3: 0.65, 6: 0.75, 10: 0.8, 13: 0.55},
+        "hat": {i: 0.65 for i in range(0, 16, 2)},
+        "swing": 0.03,
+    },
+    "amapiano": {
+        "kick": {0: 0.92, 4: 0.82, 8: 0.92, 12: 0.82},
+        "rim": {3: 0.7, 6: 0.7, 10: 0.6, 14: 0.65},
+        "shaker": {i: 0.85 for i in range(16)},
+        "clap": {12: 0.55},
+        "swing": 0.09,
+    },
+    "future_bass": {
+        "kick": {0: 0.95, 6: 0.5, 10: 0.55},
+        "snare": {8: 1.0},
+        "clap": {8: 0.85},
+        "hat": {i: 0.6 for i in range(0, 16, 2)},
+        "openhat": {14: 0.45},
+        "rolls": True,
+        "swing": 0.02,
+    },
+    "hyperpop": {
+        "kick": {0: 1.0, 3: 0.75, 6: 0.65, 10: 0.8, 13: 0.5},
+        "snare": {4: 0.95, 12: 0.95},
+        "clap": {4: 0.75, 12: 0.75},
+        "hat": {i: 0.88 for i in range(16)},
+        "openhat": {2: 0.35, 10: 0.4},
+        "rolls": True,
         "swing": 0.0,
     },
 }

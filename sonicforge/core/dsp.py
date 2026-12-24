@@ -89,29 +89,70 @@ def square(freq, n: int, sr: int, phase0: float = 0.0) -> np.ndarray:
 
 
 def triangle(freq, n: int, sr: int, phase0: float = 0.0) -> np.ndarray:
-    """Additive band-limited triangle (odd harmonics, 1/k^2)."""
-    t = np.arange(int(n), dtype=np.float64) / sr
+    """Phase-accurate additive band-limited triangle (odd harmonics, 1/k^2)."""
+    n = int(n)
+    if n <= 0:
+        return np.zeros(0, dtype=np.float32)
     f = np.asarray(freq, dtype=np.float64)
     f_min = float(np.min(f)) if np.ndim(f) else float(f)
     k_max = int(min(31, max(1, (sr * 0.45) / max(f_min, 1.0))))
-    y = np.zeros(int(n), dtype=np.float64)
+    ph = TWO_PI * phase(freq, n, sr, phase0)
+    y = np.zeros(n, dtype=np.float64)
     for k in range(1, k_max + 1, 2):
-        y += ((-1) ** ((k - 1) // 2)) * np.sin(TWO_PI * k * f * t + phase0 * TWO_PI) / (k * k)
+        y += ((-1) ** ((k - 1) // 2)) * np.sin(k * ph) / (k * k)
     return (y * (8.0 / math.pi ** 2)).astype(np.float32)
 
 
 def pulse(freq, n: int, sr: int, width: float = 0.5, phase0: float = 0.0) -> np.ndarray:
-    """Band-limited pulse via its Fourier series (duty cycle ``width``)."""
+    """Phase-accurate band-limited pulse via its Fourier series (duty cycle ``width``)."""
+    n = int(n)
+    if n <= 0:
+        return np.zeros(0, dtype=np.float32)
     w = clamp(width, 0.02, 0.98)
-    t = np.arange(int(n), dtype=np.float64) / sr
     f = np.asarray(freq, dtype=np.float64)
     f_min = float(np.min(f)) if np.ndim(f) else float(f)
     k_max = int(min(48, max(1, (sr * 0.45) / max(f_min, 1.0))))
-    y = np.full(int(n), 2.0 * w - 1.0, dtype=np.float64)
+    ph = TWO_PI * phase(freq, n, sr, phase0)
+    y = np.full(n, 2.0 * w - 1.0, dtype=np.float64)
     for k in range(1, k_max + 1):
         amp = (2.0 / (math.pi * k)) * math.sin(math.pi * k * w)
-        y += amp * np.sin(TWO_PI * k * f * t + phase0 * TWO_PI)
+        y += amp * np.sin(k * ph)
     return y.astype(np.float32)
+
+
+def supersaw(freq, n: int, sr: int, voices: int = 7, detune_cents: float = 18.0,
+             stereo: bool = True, mix_center: float = 0.55, seed: int = 0) -> np.ndarray:
+    """Detuned stereo supersaw stack (classic EDM, future bass, synthwave & trailer)."""
+    n = int(n)
+    if n <= 0:
+        return np.zeros((0, 2) if stereo else 0, dtype=np.float32)
+    v = max(1, int(voices))
+    rng = make_rng(seed, "supersaw")
+    f = np.asarray(freq, dtype=np.float64)
+    offsets = np.linspace(-1.0, 1.0, v) if v > 1 else np.array([0.0])
+    # Nonlinear spread keeps center tight while edges shimmer.
+    offsets = np.sign(offsets) * (np.abs(offsets) ** 1.35)
+    if stereo:
+        out = np.zeros((n, 2), dtype=np.float64)
+    else:
+        out = np.zeros(n, dtype=np.float64)
+    norm_g = 1.0 / math.sqrt(v)
+    for i, off in enumerate(offsets):
+        cents = off * detune_cents + rng.normal(0.0, 0.8)
+        fv = f * (2.0 ** (cents / 1200.0))
+        ph0 = float(rng.uniform(0.0, 1.0))
+        w = saw(fv, n, sr, ph0)
+        is_center = abs(off) < 1e-6
+        g = norm_g * (1.0 if is_center else (1.0 - mix_center * 0.25))
+        if stereo:
+            p = float(off * 0.88)
+            gl = math.cos((p + 1.0) * math.pi / 4.0) * g
+            gr = math.sin((p + 1.0) * math.pi / 4.0) * g
+            out[:, 0] += w * gl
+            out[:, 1] += w * gr
+        else:
+            out += w * g
+    return out.astype(np.float32)
 
 
 def noise(n: int, color: str = "white", rng=None, seed=0) -> np.ndarray:
@@ -360,7 +401,8 @@ def sweep_filter(x: np.ndarray, sr: int, f_start: float, f_end: float,
         freqs = np.linspace(f_start, f_end, max(1, n // block + 1))
     out = np.zeros(n, dtype=np.float64)
     sos = _rbj(kind, float(freqs[0]), Q, gain_db, sr)
-    zi = sosfilt_zi(sos) if _HAVE_SCIPY else None
+    # Initialize filter state at x[0] instead of unit step 1.0 to avoid startup pops.
+    zi = (sosfilt_zi(sos) * float(x[0])) if _HAVE_SCIPY else None
     pos = 0
     for i, f in enumerate(freqs):
         if pos >= n:
@@ -375,6 +417,19 @@ def sweep_filter(x: np.ndarray, sr: int, f_start: float, f_end: float,
         out[pos:pos + seg] = y
         pos += seg
     return out.astype(np.float32)
+
+
+def cascade_filter(x: np.ndarray, sr: int, kind: str = "lowpass", fc: float = 1000.0,
+                   Q: float = 0.707, stages: int = 2) -> np.ndarray:
+    """Multi-stage (e.g. 24 dB/oct ladder-style) biquad filter."""
+    y = np.asarray(x, dtype=np.float64)
+    st = max(1, int(stages))
+    q_stage = Q if st == 1 else max(0.5, Q ** (1.0 / st))
+    for i in range(st):
+        # Put resonance emphasis mostly on the final stage for musical analog bite.
+        qi = q_stage if i < st - 1 else max(0.5, Q)
+        y = _apply_sos(_rbj(kind, fc, qi, 0.0, sr), y)
+    return y.astype(np.float32)
 
 
 # --------------------------------------------------------------------------------------
@@ -449,3 +504,70 @@ def midi_swing(freq: float, cents: float) -> float:
 
 def safe_log(x: np.ndarray, floor: float = 1e-9) -> np.ndarray:
     return np.log10(np.maximum(np.asarray(x, dtype=np.float64), floor))
+
+
+def bitcrush(x: np.ndarray, bits: float = 8.0, downsample: int = 4,
+             mix: float = 1.0) -> np.ndarray:
+    """Quantization + sample-rate reduction for glitch, lo-fi, hyperpop & retro SFX."""
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.size == 0:
+        return arr.astype(np.float32)
+    y = arr.copy()
+    ds = max(1, int(downsample))
+    if ds > 1:
+        idx = (np.arange(len(y)) // ds) * ds
+        y = y[idx]
+    b = clamp(float(bits), 2.0, 24.0)
+    levels = 2.0 ** (b - 1.0)
+    y = np.round(y * levels) / levels
+    m = clamp(mix, 0.0, 1.0)
+    return (arr * (1.0 - m) + y * m).astype(np.float32)
+
+
+def exciter(x: np.ndarray, sr: int, cutoff: float = 3500.0, amount: float = 0.28,
+            drive_amt: float = 2.2) -> np.ndarray:
+    """Harmonic air exciter: saturates high frequencies so mixes shine on phone speakers."""
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.size == 0 or amount <= 1e-6:
+        return arr.astype(np.float32)
+    hi = highpass(arr, sr, clamp(cutoff, 800.0, sr * 0.42), 0.707)
+    harm = drive(hi, drive_amt, "tube", asym=0.18)
+    harm = highpass(harm, sr, clamp(cutoff * 1.15, 1000.0, sr * 0.44), 0.707)
+    return (arr + harm * clamp(amount, 0.0, 1.0)).astype(np.float32)
+
+
+def tilt_eq(x: np.ndarray, sr: int, db_tilt: float = 0.0, pivot: float = 1000.0) -> np.ndarray:
+    """Gentle broadband warmth/brightness tilt around ``pivot`` Hz."""
+    if abs(db_tilt) < 0.05:
+        return np.asarray(x, dtype=np.float32)
+    y = low_shelf(x, sr, pivot, -db_tilt * 0.5, 0.55)
+    y = high_shelf(y, sr, pivot, db_tilt * 0.5, 0.55)
+    return y.astype(np.float32)
+
+
+def mono_below(x: np.ndarray, sr: int, cutoff: float = 120.0) -> np.ndarray:
+    """Collapse sub frequencies below ``cutoff`` Hz to mono for tight phone/club translation."""
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[1] < 2 or len(arr) == 0:
+        return arr.astype(np.float32)
+    fc = clamp(cutoff, 30.0, min(400.0, sr * 0.25))
+    mid = 0.5 * (arr[:, 0] + arr[:, 1])
+    side = 0.5 * (arr[:, 0] - arr[:, 1])
+    side_hi = highpass(side, sr, fc, 0.707)
+    return np.stack([mid + side_hi, mid - side_hi], axis=1).astype(np.float32)
+
+
+def pitch_shift_env(x: np.ndarray, speed_curve: np.ndarray) -> np.ndarray:
+    """Variable-speed resampling along ``speed_curve`` (e.g. tape-stop, vinyl brake)."""
+    arr = np.asarray(x, dtype=np.float64)
+    n = len(arr)
+    if n == 0:
+        return arr.astype(np.float32)
+    spd = np.maximum(np.asarray(speed_curve, dtype=np.float64), 0.0)
+    if len(spd) != n:
+        spd = np.interp(np.linspace(0.0, 1.0, n), np.linspace(0.0, 1.0, len(spd)), spd)
+    pos = np.clip(np.cumsum(spd), 0.0, n - 1.0)
+    grid = np.arange(n, dtype=np.float64)
+    if arr.ndim == 1:
+        return np.interp(pos, grid, arr).astype(np.float32)
+    return np.stack([np.interp(pos, grid, arr[:, c]) for c in range(arr.shape[1])], axis=1).astype(np.float32)

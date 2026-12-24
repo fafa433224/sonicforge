@@ -16,16 +16,19 @@ from typing import Iterable
 
 import numpy as np
 
+from ..core.dsp import bitcrush, drive, lowpass
+from ..core.fx import reverb, stereo_imager, tape_stop_fx
 from ..core.util import (
     SR_DEFAULT,
     as_stereo,
+    clamp,
     fade_edges,
     normalize,
     peak,
     place,
     samples,
 )
-from .library import SFX_LIBRARY, _default_duration, generate_sfx
+from .library import ALIASES, SFX_LIBRARY, _default_duration, generate_sfx
 
 _SURFACES = {
     "gravel", "concrete", "wood", "snow", "grass", "sand", "wet", "water",
@@ -127,6 +130,22 @@ CATEGORY_MAP = {
     "hydraulic": "foley_hydraulic", "elevator": "foley_elevator",
     "gate": "foley_gate", "safe": "foley_safe", "confetti": "foley_confetti",
     "applause": "foley_applause", "laugh": "foley_laugh", "cough": "foley_cough",
+    # viral creator SFX
+    "vine": "vine_boom", "vine_boom": "vine_boom", "bass_boost": "bass_boost_hit",
+    "bubble": "bubble_pop", "bubble_pop": "bubble_pop", "pop_crisp": "pop_crisp",
+    "cash": "cash_register", "cha_ching": "cash_register", "money": "cash_register",
+    "subscribe": "subscribe_bell", "scratch": "record_scratch", "record": "record_scratch",
+    "vhs": "vhs_rewind", "rewind": "vhs_rewind", "bleep": "censor_bleep",
+    "censor": "censor_bleep", "airhorn": "airhorn", "horn": "airhorn",
+    "flash": "camera_flash", "typing": "keyboard_typing", "keyboard": "keyboard_typing",
+    "mouse": "mouse_click", "discord": "discord_ping", "ping": "discord_ping",
+    "level_up": "level_up", "levelup": "level_up", "achievement": "achievement",
+    "correct": "correct_chime", "wrong": "wrong_buzzer", "buzzer": "wrong_buzzer",
+    "countdown": "countdown_beep", "drumroll": "drum_roll", "drum_roll": "drum_roll",
+    "swell": "shimmer_swell", "swirl": "whoosh_swirl", "whoosh_hit": "whoosh_hit",
+    "slowmo": "heart_slowmo", "marker": "marker_write", "page_flip": "page_flip",
+    "vinyl": "ambience_vinyl", "lofi": "ambience_lofi_room", "cafe": "ambience_coffee_shop",
+    "coffee": "ambience_coffee_shop", "crickets": "ambience_night_crickets",
 }
 
 # Material words influence impact/glass/wood timbres when the base supports it.
@@ -190,9 +209,15 @@ MODIFIER_MAP: dict[str, dict] = {
     "natural":     {"brightness": 0.55},
     "mysterious":  {"reverb_mix": 0.35, "pitch": 0.85, "brightness": 0.5},
     "dramatic":    {"reverb_mix": 0.35, "size": 1.15},
-    "aggressive":  {"size": 1.2, "brightness": 0.95, "intensity": 1.15},
-    "gentle_":     {"intensity": 0.6},
-    "bright_":     {"brightness": 1.25},
+    "aggressive":  {"size": 1.2, "brightness": 0.95, "intensity": 1.15, "drive_fx": 1.6},
+    "punchy":      {"intensity": 1.15, "drive_fx": 1.5},
+    "phat":        {"size": 1.3, "drive_fx": 1.8},
+    "glitchy":     {"bitcrush_bits": 6.0, "downsample": 6},
+    "crushed":     {"bitcrush_bits": 5.0, "downsample": 8},
+    "lofi":        {"bitcrush_bits": 10.0, "downsample": 3, "brightness": 0.6},
+    "wide":        {"wide_fx": 1.45},
+    "shimmery":    {"shimmer_fx": 0.55, "reverb_mix": 0.42},
+    "gated":       {"gated_fx": True},
     "reversed":    {"reverse": True},
     "reverse":     {"reverse": True},
     "sustained":   {"dur_scale": 1.8},
@@ -285,13 +310,67 @@ def sfx_from_description(desc: str, seed: int = 0, duration: float | None = None
     params = dict(plan["params"])
     params.update(overrides)
     intensity = float(params.pop("intensity", 1.0))
+    # Extract universal post-processing modifiers so they are never silently dropped.
+    post_reverse = bool(params.pop("reverse", False))
+    post_drive = float(params.pop("drive_fx", 0.0))
+    post_bits = params.pop("bitcrush_bits", None)
+    post_ds = int(params.pop("downsample", 4))
+    post_wide = float(params.pop("wide_fx", 0.0))
+    post_shimmer = float(params.pop("shimmer_fx", 0.0))
+    post_gated = bool(params.pop("gated_fx", False))
+    post_distance = params.pop("distance", None)
+
+    resolved_name = ALIASES.get(plan["name"], plan["name"])
     dur = duration
     if dur is None and abs(plan["duration_scale"] - 1.0) > 1e-6:
-        fn, reg_params = SFX_LIBRARY[plan["name"]]
+        fn, reg_params = SFX_LIBRARY[resolved_name]
         default = reg_params.get("dur", _default_duration(fn))
         dur = float(default) * plan["duration_scale"]
-    return generate_sfx(plan["name"], seed=seed, duration=dur, intensity=intensity,
-                        sr=sr, **params)
+
+    # Pass reverse/distance through only when the generator handles them natively.
+    gen_params = dict(params)
+    apply_reverse_post = False
+    if post_reverse:
+        if resolved_name in ("reverse_riser", "whoosh_reverse"):
+            pass  # Already oriented as a reverse effect; don't double-reverse.
+        elif resolved_name in ("whoosh", "whoosh_air", "whoosh_blade", "whoosh_fabric",
+                               "whoosh_vehicle", "whoosh_fast", "whoosh_slow",
+                               "swish", "riser", "riser_air", "riser_tone", "riser_impact",
+                               "down_riser"):
+            gen_params["reverse"] = True
+        else:
+            apply_reverse_post = True
+
+    apply_dist_post = False
+    if post_distance is not None:
+        if resolved_name in ("explosion", "explosion_big", "explosion_small", "explosion_distant",
+                             "blast", "dynamite", "gunshot", "gunshot_pistol", "gunshot_rifle",
+                             "gunshot_shotgun", "gunshot_distant", "gunshot_suppressed"):
+            gen_params["distance"] = post_distance
+        else:
+            apply_dist_post = True
+
+    audio = generate_sfx(resolved_name, seed=seed, duration=dur, intensity=intensity,
+                         sr=sr, **gen_params)
+    if post_drive > 0.0:
+        audio = drive(audio, post_drive, "tanh")
+    if post_bits is not None:
+        audio = bitcrush(audio, bits=float(post_bits), downsample=post_ds)
+    if apply_dist_post:
+        d = clamp(float(post_distance), 0.0, 0.9)
+        audio = lowpass(audio, sr, max(450.0, 8000.0 * (1.0 - d * 0.85)))
+        audio = reverb(audio, sr, size="hall", mix=0.22 + 0.35 * d, seed=seed)
+    if post_gated:
+        audio = reverb(audio, sr, size="gated", mix=0.35, seed=seed)
+    if post_shimmer > 0.0:
+        audio = reverb(audio, sr, size="shimmer", mix=min(0.65, 0.28 + 0.35 * post_shimmer), seed=seed)
+    if post_wide > 0.0:
+        audio = stereo_imager(audio, sr, width=post_wide, bass_mono_hz=120.0)
+    if apply_reverse_post:
+        audio = audio[::-1].copy()
+    if peak(audio) > 0.98:
+        audio = normalize(audio, 0.95)
+    return fade_edges(audio, sr, 0.002, 0.02)
 
 
 def random_description(seed: int = 0) -> str:

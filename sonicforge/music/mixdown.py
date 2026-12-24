@@ -12,8 +12,18 @@ from typing import Union
 
 import numpy as np
 
-from ..core.dsp import high_shelf, highpass, lowpass
-from ..core.fx import compress, convolve_reverb, delay, duck, limit, make_ir
+from ..core.dsp import exciter, high_shelf, highpass, lowpass, tilt_eq
+from ..core.fx import (
+    compress,
+    convolve_reverb,
+    delay,
+    duck,
+    limit,
+    make_ir,
+    saturate,
+    stereo_imager,
+    vinyl_crackle,
+)
 from ..core.util import (
     SR_DEFAULT,
     as_stereo,
@@ -89,10 +99,15 @@ def render_score(score: Score, sr: int = SR_DEFAULT, stems: bool = False,
         audio = pan_stereo(audio, track.pan)
         audio = highpass(audio, sr, 22.0 if track.role == "bass" else 28.0, 0.7)
         if track.send_reverb > 0 and ir is not None:
-            wet = convolve_reverb(audio, sr, ir, 1.0)
+            # High-pass send at ~220 Hz to prevent low-end mud.
+            send_src = highpass(audio, sr, 220.0, 0.7) if track.role != "bass" else highpass(audio, sr, 380.0, 0.7)
+            wet = convolve_reverb(send_src, sr, ir, 1.0)
             audio = audio + wet * track.send_reverb
         if track.send_delay > 0:
-            wet = delay(audio, sr, time=0.32, feedback=0.32, mix=1.0, damping=0.4)
+            # Tempo-synced ping-pong dotted-8th delay send.
+            send_src = highpass(audio, sr, 240.0, 0.7)
+            wet = delay(send_src, sr, time=0.32, feedback=0.34, mix=1.0,
+                        damping=0.45, pingpong=True, bpm=score.bpm, sync_beats=0.75)
             audio = audio + wet * track.send_delay
         if track.role == "drums":
             drums_audio = audio
@@ -102,20 +117,26 @@ def render_score(score: Score, sr: int = SR_DEFAULT, stems: bool = False,
         if verbose:
             print(f"  rendered {track.name} ({track.role}, {len(track.events)} events)")
 
-    # Kick-keyed sidechain for bass/pads/keys in groove-based genres.
+    # Kick-keyed sidechain: honor explicit track.sidechain flags if any are set.
     sc = float(master.get("sidechain", 0.0))
     if sc > 0 and drums_audio is not None:
+        any_explicit = any(t.sidechain for t, _ in processed)
         key = lowpass(drums_audio, sr, 140.0, 0.7)
         for i, (track, audio) in enumerate(processed):
-            if track.role in ("bass", "pad", "arp", "keys"):
+            should_duck = track.sidechain if any_explicit else track.role in ("bass", "pad", "arp", "keys")
+            if should_duck and track.role != "drums":
                 audio = duck(audio, key, sr, depth=min(0.85, sc * 0.9),
                              attack=0.004, release=0.12)
                 processed[i] = (track, audio)
                 stem_out[track.name] = audio
-        # Re-sum after ducking.
         total = np.zeros((n, 2), dtype=np.float64)
         for _, audio in processed:
             total += audio
+
+    # Optional subtle vinyl crackle ambience bed for lo-fi / true-crime genres.
+    if master.get("vinyl"):
+        crackle = vinyl_crackle(n, sr, dust=0.35, hiss=0.05, seed=seed + 777)
+        total += crackle * 0.14
 
     # FX layer (risers, impacts, braams, sub drops).
     for ev in score.fx:
@@ -128,21 +149,24 @@ def render_score(score: Score, sr: int = SR_DEFAULT, stems: bool = False,
             continue
         place(total, fx, samples(float(ev["at"]), sr), float(ev.get("gain", 0.25)))
 
-    # Master chain.
+    # Master chain: clean sub, glue compression, harmonic polish, mono-low imaging, loudness & true-peak limit.
     total = highpass(total, sr, 24.0, 0.7)
     total = compress(total, sr, float(master.get("bus_threshold", -18.0)),
-                     float(master.get("bus_ratio", 2.5)), attack=0.01,
-                     release=0.18, knee_db=6.0)
+                     float(master.get("bus_ratio", 2.5)), attack=0.012,
+                     release=0.16, knee_db=6.0)
+    total = saturate(total, sr, drive_db=1.8, color="warm", mix=0.32)
+    bright_v = float(master.get("brightness", 0.55))
+    total = exciter(total, sr, cutoff=3800.0, amount=0.08 + 0.14 * max(0.0, min(1.0, bright_v)))
     eq_high = float(master.get("eq_high", 0.0))
     if abs(eq_high) > 0.05:
         total = high_shelf(total, sr, min(8000.0, sr * 0.45), eq_high, 0.7)
+    total = stereo_imager(total, sr, width=1.12, bass_mono_hz=120.0)
     total = fade_edges(total, sr, 0.02, min(0.5, max(0.05, score.duration * 0.06)))
     target = float(master.get("lufs", -14.0))
     ceiling = float(master.get("ceiling", 0.95))
     if measure_lufs(total, sr) > -70.0:
         total = normalize_lufs(total, sr, target, ceiling)
     total = limit(total, sr, ceiling)
-    # Guarantee delivery-safe intersample peaks (default -1 dBTP).
     tp_target = float(master.get("true_peak", -1.0))
     tp = true_peak_db(total, sr)
     if tp > tp_target:
@@ -150,7 +174,7 @@ def render_score(score: Score, sr: int = SR_DEFAULT, stems: bool = False,
         total = limit(total, sr, ceiling)
     total = as_stereo(total.astype(np.float32))
     if verbose:
-        from .export import analyze
+        from ..render.export import analyze
         print(f"  master: {analyze(total, sr)}")
     if stems:
         return total, stem_out
@@ -161,12 +185,11 @@ def render_and_export(score: Score, path: str, sr: int = SR_DEFAULT,
                       fmt: str = "wav", bitrate: str = "192k",
                       stems_dir: str | None = None, verbose: bool = False) -> dict:
     """Render a score, export the master and optionally the stems."""
-    from .export import export_audio, export_stems
+    from ..render.export import analyze, export_audio, export_stems
     if stems_dir:
-        audio, stems = render_score(score, sr= sr, stems=True, verbose=verbose)
+        audio, stems = render_score(score, sr=sr, stems=True, verbose=verbose)
         export_stems(stems_dir, stems, sr, fmt="wav", bitrate=bitrate)
     else:
         audio = render_score(score, sr=sr, verbose=verbose)
     out = export_audio(path, audio, sr, fmt=fmt, bitrate=bitrate, seed=score.seed)
-    from .export import analyze
     return {"path": str(out), "analysis": analyze(audio, sr), "stems": stems_dir or None}

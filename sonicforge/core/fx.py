@@ -73,65 +73,88 @@ except Exception:  # pragma: no cover
 # Reverb
 # --------------------------------------------------------------------------------------
 _SPACES = {
-    "room":      {"duration": 0.8,  "damping": 0.25, "early": 0.35, "bright": 0.85},
-    "chamber":   {"duration": 1.8,  "damping": 0.35, "early": 0.28, "bright": 0.7},
-    "hall":      {"duration": 2.4,  "damping": 0.40, "early": 0.22, "bright": 0.65},
-    "plate":     {"duration": 1.6,  "damping": 0.30, "early": 0.10, "bright": 0.75},
-    "spring":    {"duration": 0.9,  "damping": 0.55, "early": 0.45, "bright": 0.55},
-    "tunnel":    {"duration": 3.0,  "damping": 0.55, "early": 0.30, "bright": 0.5},
-    "cathedral": {"duration": 4.5,  "damping": 0.60, "early": 0.18, "bright": 0.45},
+    "tight_room": {"duration": 0.45, "damping": 0.30, "early": 0.45, "bright": 0.80, "diff_ms": 4.0},
+    "room":       {"duration": 0.85, "damping": 0.28, "early": 0.36, "bright": 0.85, "diff_ms": 6.0},
+    "chamber":    {"duration": 1.75, "damping": 0.35, "early": 0.30, "bright": 0.72, "diff_ms": 10.0},
+    "hall":       {"duration": 2.40, "damping": 0.42, "early": 0.22, "bright": 0.65, "diff_ms": 14.0},
+    "plate":      {"duration": 1.65, "damping": 0.24, "early": 0.14, "bright": 0.88, "diff_ms": 3.5},
+    "spring":     {"duration": 0.95, "damping": 0.50, "early": 0.50, "bright": 0.60, "diff_ms": 5.0},
+    "tunnel":     {"duration": 3.10, "damping": 0.52, "early": 0.34, "bright": 0.52, "diff_ms": 12.0},
+    "stadium":    {"duration": 3.80, "damping": 0.48, "early": 0.38, "bright": 0.62, "diff_ms": 18.0},
+    "gated":      {"duration": 0.48, "damping": 0.18, "early": 0.22, "bright": 0.90, "diff_ms": 2.5},
+    "cathedral":  {"duration": 4.60, "damping": 0.58, "early": 0.18, "bright": 0.48, "diff_ms": 22.0},
+    "shimmer":    {"duration": 3.60, "damping": 0.32, "early": 0.16, "bright": 0.82, "diff_ms": 18.0},
 }
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=48)
 def _ir_cached(sr: int, size: str, decay: float, damping: float,
-               predelay: float, seed: int, width: float) -> tuple[np.ndarray, ...]:
-    """Build (and cache) a stereo impulse response. Cached by rounded params."""
+               predelay: float, seed: int, width: float) -> np.ndarray:
+    """Build (and cache) a stereo impulse response with multiband decay."""
     spec = _SPACES.get(size, _SPACES["hall"])
     duration = spec["duration"] * max(0.25, min(decay, 3.0))
-    damping = spec["damping"] if damping is None else damping
+    damping = spec["damping"] if damping is None else clamp(float(damping), 0.0, 0.95)
     bright = spec["bright"]
     n = max(64, int(duration * sr))
     rng = make_rng(seed, "ir-" + size)
     t = np.arange(n, dtype=np.float64) / sr
-    env = np.exp(-t * (6.9 / max(duration, 0.05)))  # ~ -60 dB at `duration`
-    # Two independent noise beds decorrelate L/R; spectral damping darkens the tail.
-    nL = rng.standard_normal(n)
-    nR = rng.standard_normal(n)
-    tail_l = lowpass(nL, sr, 1200 + 7000 * bright)
-    tail_r = lowpass(nR, sr, 1200 + 7000 * bright)
-    dark_l = lowpass(nL, sr, 250 + 1400 * bright)
-    dark_r = lowpass(nR, sr, 250 + 1400 * bright)
-    L = (1 - damping) * tail_l + damping * dark_l
-    R = (1 - damping) * tail_r + damping * dark_r
-    L *= env
-    R *= env
-    # Early reflections: short sparse taps in the first 70 ms, alternating sign.
-    er_l = np.zeros(n)
-    er_r = np.zeros(n)
-    taps = 10
-    for i in range(taps):
-        idx = int((0.0015 + i * 0.0055 + rng.uniform(0, 0.003)) * sr)
-        if idx >= n:
-            break
-        g = (0.6 ** i) * (1.0 if i % 2 == 0 else -1.0) * spec["early"] * 0.6
-        er_l[idx] += g * rng.uniform(0.7, 1.0)
-        j = min(n - 1, idx + int(rng.uniform(0.0001, 0.002) * sr))
-        er_r[j] += g * rng.uniform(0.7, 1.0)
+
+    # Frequency-dependent RT60: highs die faster than mids, mids faster than lows.
+    if size == "gated":
+        # 80s gated reverb: flat dense burst then steep smooth dropoff.
+        env_lo = np.where(t < duration * 0.78, 1.0, np.exp(-(t - duration * 0.78) * 32.0))
+        env_mid = env_lo
+        env_hi = env_lo
+    else:
+        env_lo = np.exp(-t * (6.2 / max(duration, 0.05)))
+        env_mid = np.exp(-t * ((6.9 + damping * 2.5) / max(duration, 0.05)))
+        env_hi = np.exp(-t * ((8.5 + damping * 8.0) / max(duration, 0.05)))
+
+    # Smooth diffusion buildup avoids harsh instant-noise slapback.
+    diff_n = max(1, int(spec.get("diff_ms", 10.0) * sr / 1000.0))
+    diff_env = np.ones(n, dtype=np.float64)
+    if diff_n < n:
+        diff_env[:diff_n] = np.sin(np.linspace(0.0, math.pi * 0.5, diff_n)) ** 1.4
+
+    def _band_noise(seed_off: int) -> np.ndarray:
+        nz = make_rng(seed + seed_off, "irn-" + size).standard_normal(n)
+        lo = lowpass(nz, sr, 420.0)
+        mid = bandpass(nz, sr, 1400.0 + 1200.0 * bright, 0.6)
+        hi = highpass(lowpass(nz, sr, 10500.0 * bright + 1800.0), sr, 2600.0)
+        return (lo * env_lo * 0.65 + mid * env_mid * 0.95 + hi * env_hi * (0.55 * bright)) * diff_env
+
+    L = _band_noise(0)
+    R = _band_noise(137)
+
+    # Richer early reflections (prime-ish spacing, alternating polarity, stereo offsets).
+    er_l = np.zeros(n, dtype=np.float64)
+    er_r = np.zeros(n, dtype=np.float64)
+    tap_ms = (2.3, 4.1, 6.7, 9.7, 13.1, 17.3, 21.1, 26.3, 31.7, 37.9,
+              43.1, 49.9, 57.1, 64.3, 71.9, 79.7)
+    for i, ms in enumerate(tap_ms):
+        idx = int((ms + rng.uniform(-0.8, 1.4)) * sr / 1000.0)
+        if 0 <= idx < n:
+            g = (0.72 ** (i * 0.7)) * (1.0 if i % 2 == 0 else -1.0) * spec["early"] * 0.45
+            er_l[idx] += g * rng.uniform(0.7, 1.0)
+            j = min(n - 1, max(0, idx + int(rng.uniform(-1.5, 2.5) * sr / 1000.0)))
+            er_r[j] += g * rng.uniform(0.7, 1.0) * (-1.0 if i % 3 == 0 else 1.0)
     L = L + er_l
     R = R + er_r
-    # Remove rumble and excessive top.
-    L = highpass(lowpass(L, sr, 9000 * bright + 1000), sr, 120, 0.707)
-    R = highpass(lowpass(R, sr, 9000 * bright + 1000), sr, 120, 0.707)
-    # Pre-delay.
+
+    # Clean up sub mud and excessive fizz.
+    L = highpass(lowpass(L, sr, min(sr * 0.46, 11000 * bright + 1500)), sr, 130.0, 0.707)
+    R = highpass(lowpass(R, sr, min(sr * 0.46, 11000 * bright + 1500)), sr, 130.0, 0.707)
+
+    # Real Mid/Side stereo width applied BEFORE energy normalization (fixes dead width bug!).
+    w = clamp(float(width), 0.0, 1.6)
+    mid_s = 0.5 * (L + R)
+    side_s = 0.5 * (L - R) * w
+    L = mid_s + side_s
+    R = mid_s - side_s
+
     pre = max(0, int(predelay * sr))
     ir = np.zeros((n + pre, 2), dtype=np.float64)
-    if pre:
-        ir[pre:] = np.stack([L, R], axis=1)
-    else:
-        ir[:] = np.stack([L, R], axis=1)
-    ir *= width
-    # Unit energy so the wet signal has roughly the same RMS as the dry signal.
+    ir[pre:] = np.stack([L, R], axis=1)
     energy = float(np.sum(ir * ir)) + 1e-12
     ir /= math.sqrt(energy)
     return ir
@@ -139,7 +162,8 @@ def _ir_cached(sr: int, size: str, decay: float, damping: float,
 
 def make_ir(sr: int, size: str = "hall", decay: float = 1.0, damping: float | None = None,
             predelay: float = 0.02, seed: int = 0, width: float = 1.0) -> np.ndarray:
-    d = 0.4 if damping is None else float(damping)
+    spec = _SPACES.get(size, _SPACES["hall"])
+    d = spec["damping"] if damping is None else float(damping)
     ir = _ir_cached(int(sr), size, round(float(decay), 3), round(d, 2),
                     round(float(predelay), 3), int(seed), round(float(width), 2))
     return ir.copy()
@@ -157,16 +181,38 @@ def convolve_reverb(x: np.ndarray, sr: int, ir: np.ndarray, mix: float = 0.3) ->
     return (x * (1.0 - m) + wet * m).astype(np.float32)
 
 
+def _pitch_up_octave(x: np.ndarray) -> np.ndarray:
+    """Fast octave-up shimmer layer (2x speed mirrored/looped)."""
+    n = len(x)
+    if n < 4:
+        return x
+    idx = (np.arange(n) * 2) % n
+    return x[idx]
+
+
 def reverb(x: np.ndarray, sr: int, size: str = "hall", mix: float = 0.3,
            decay: float = 1.0, damping: float | None = None, predelay: float = 0.02,
            seed: int = 0, width: float = 1.0) -> np.ndarray:
     """High-quality synthetic convolution reverb.
 
-    ``size``: room, chamber, hall, plate, spring, tunnel, cathedral.
+    ``size``: tight_room, room, chamber, hall, plate, spring, tunnel, stadium,
+    gated, cathedral, shimmer.
     ``mix``: 0 = dry, 1 = wet.
     """
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.ndim == 1:
+        arr = np.stack([arr, arr], axis=1)
     ir = make_ir(sr, size, decay, damping, predelay, seed, width)
-    return convolve_reverb(x, sr, ir, mix)
+    out = convolve_reverb(arr, sr, ir, mix)
+    if size == "shimmer":
+        # Lush ethereal octave-up harmonic bloom fed into the tail.
+        hi_in = highpass(arr, sr, 500.0, 0.7)
+        oct_up = _pitch_up_octave(hi_in)
+        oct_wet = convolve_reverb(oct_up, sr, ir, 1.0)
+        oct_wet = lowpass(oct_wet, sr, 6500.0, 0.7)
+        m = clamp(mix, 0.0, 1.0)
+        out = (out + oct_wet * (0.32 * m)).astype(np.float32)
+    return out
 
 
 # --------------------------------------------------------------------------------------
@@ -174,30 +220,38 @@ def reverb(x: np.ndarray, sr: int, size: str = "hall", mix: float = 0.3,
 # --------------------------------------------------------------------------------------
 def delay(x: np.ndarray, sr: int, time: float = 0.25, feedback: float = 0.35,
           mix: float = 0.25, damping: float = 0.3, pingpong: bool = False,
-          taps: int = 5) -> np.ndarray:
-    """Feedback delay with optional damped repeats and ping-pong routing."""
+          taps: int = 6, bpm: float | None = None, sync_beats: float | None = None) -> np.ndarray:
+    """Progressive damped feedback delay with true alternating ping-pong and BPM sync."""
     x = np.asarray(x, dtype=np.float64)
     if x.ndim == 1:
         x = np.stack([x, x], axis=1)
     n = len(x)
+    if bpm is not None and sync_beats is not None and bpm > 0:
+        time = float(sync_beats) * 60.0 / float(bpm)
     d = max(1, int(time * sr))
     if d >= n:
         return x.astype(np.float32)
-    wet = x.copy()
-    for k in range(1, taps + 1):
-        if k * d >= n:
+    wet = np.zeros_like(x)
+    tap_sig = x.copy()
+    fb = clamp(feedback, 0.0, 0.92)
+    damp_fc = max(450.0, min(sr * 0.44, 14000.0 * (1.0 - clamp(damping, 0.0, 0.95)) + 500.0))
+    for k in range(1, max(1, taps) + 1):
+        start = k * d
+        if start >= n:
             break
-        g = feedback ** k
-        shifted = np.zeros_like(x)
-        shifted[k * d:] = x[: n - k * d] * g
+        # Progressive darkening & low-end cleanup per repeat like real tape/bucket-brigade delays.
         if damping > 0:
-            shifted = lowpass(shifted, sr, 12000 * (1 - damping) + 600)
-        wet += shifted
-    wet = wet - x  # taps only
-    if pingpong:
-        wet = wet[:, ::-1]
+            tap_sig = lowpass(highpass(tap_sig, sr, 180.0, 0.707), sr, damp_fc, 0.707)
+        g = fb ** k
+        src = tap_sig[: n - start] * g
+        if pingpong:
+            mono_src = 0.5 * (src[:, 0] + src[:, 1])
+            ch = (k - 1) % 2
+            wet[start:, ch] += mono_src
+        else:
+            wet[start:] += src
     m = clamp(mix, 0.0, 1.0)
-    return (x * (1 - m) + wet * m).astype(np.float32)
+    return (x * (1.0 - m) + wet * m).astype(np.float32)
 
 
 def chorus(x: np.ndarray, sr: int, rate: float = 0.5, depth_ms: float = 2.5,
@@ -225,22 +279,25 @@ def chorus(x: np.ndarray, sr: int, rate: float = 0.5, depth_ms: float = 2.5,
 
 def flanger(x: np.ndarray, sr: int, rate: float = 0.15, depth_ms: float = 1.8,
             feedback: float = 0.35, mix: float = 0.3) -> np.ndarray:
-    """Feedback flanger built from a few damped, modulated taps."""
+    """Causal multi-tap modulated flanger (clean comb sweep, bounded feedback)."""
     x = np.asarray(x, dtype=np.float64)
     if x.ndim == 1:
         x = np.stack([x, x], axis=1)
     n = len(x)
     out = x.copy()
     t = np.arange(n, dtype=np.float64) / sr
+    fb = clamp(feedback, 0.0, 0.75)
+    grid = np.arange(n, dtype=np.float64)
+    m = clamp(mix, 0.0, 1.0)
     for ch in range(2):
-        d = (1.0 + depth_ms) * sr / 1000.0 + depth_ms * sr / 1000.0 * np.sin(
-            2 * math.pi * rate * t + ch * 0.7)
-        idx = np.clip(np.arange(n) - d, 0, n - 1)
-        wet = np.interp(idx, np.arange(n), x[:, ch])
-        for _ in range(3):
-            wet = wet + feedback * np.interp(np.clip(np.arange(n) - d * 2, 0, n - 1),
-                                             np.arange(n), wet) * 0.5
-        out[:, ch] = x[:, ch] * (1 - mix) + wet * mix
+        d = (0.8 + depth_ms) * sr / 1000.0 + depth_ms * sr / 1000.0 * np.sin(
+            2 * math.pi * rate * t + ch * 1.1)
+        wet = np.zeros(n, dtype=np.float64)
+        for tap in range(1, 4):
+            idx = np.clip(grid - d * tap, 0, n - 1)
+            wet += (fb ** (tap - 1)) * np.interp(idx, grid, x[:, ch])
+        wet *= (1.0 - fb) if fb < 0.99 else 0.35
+        out[:, ch] = x[:, ch] * (1.0 - m) + wet * m
     return out.astype(np.float32)
 
 
@@ -269,16 +326,25 @@ def stereo_width(x: np.ndarray, amount: float = 1.0) -> np.ndarray:
 
 def wow_flutter(x: np.ndarray, sr: int, rate: float = 0.6,
                 depth: float = 0.0015) -> np.ndarray:
-    """Subtle tape wow/flutter (slow pitch modulation) for lo-fi material."""
+    """Bounded analog tape wow/flutter (constant depth across any track length)."""
     x = np.asarray(x, dtype=np.float64)
-    if x.ndim == 1:
+    was_mono = x.ndim == 1
+    if was_mono:
         x = x[:, None]
     n = len(x)
+    if n <= 1:
+        return (x[:, 0] if was_mono else x).astype(np.float32)
     t = np.arange(n, dtype=np.float64) / sr
-    mod = np.sin(2 * math.pi * rate * t + 0.3) * depth
-    idx = np.clip(t * (1 + mod) * sr, 0, n - 1)
-    out = np.stack([np.interp(idx, np.arange(n), x[:, c]) for c in range(x.shape[1])], axis=1)
-    return out.astype(np.float32)
+    # Bounded delay modulation prevents time-growing drift on long cues.
+    max_delay_ms = clamp(depth * 2200.0, 0.2, 8.0)
+    base_samp = (max_delay_ms + 0.5) * sr / 1000.0
+    depth_samp = max_delay_ms * sr / 1000.0
+    wow = np.sin(2 * math.pi * rate * t + 0.3)
+    flutter = 0.28 * np.sin(2 * math.pi * (rate * 7.3) * t + 1.1)
+    grid = np.arange(n, dtype=np.float64)
+    idx = np.clip(grid - (base_samp + depth_samp * (wow + flutter)), 0, n - 1)
+    out = np.stack([np.interp(idx, grid, x[:, c]) for c in range(x.shape[1])], axis=1)
+    return (out[:, 0] if was_mono else out).astype(np.float32)
 
 
 # --------------------------------------------------------------------------------------
@@ -302,21 +368,31 @@ def _soft_knee_gain(level_db: np.ndarray, threshold_db: float, ratio: float,
 
 def compress(x: np.ndarray, sr: int, threshold_db: float = -18.0, ratio: float = 3.0,
              attack: float = 0.008, release: float = 0.15, knee_db: float = 6.0,
-             makeup_db: float = 0.0, lookahead: float = 0.005) -> np.ndarray:
-    """Feed-forward compressor with soft knee, RMS-ish detector and lookahead."""
+             makeup_db: float = 0.0, lookahead: float = 0.005, mix: float = 1.0) -> np.ndarray:
+    """Feed-forward compressor with soft knee, true attack/release, lookahead & parallel mix."""
     x = np.asarray(x, dtype=np.float64)
-    if x.ndim == 1:
+    was_mono = x.ndim == 1
+    if was_mono:
         x = x[:, None]
     win = max(1, int(lookahead * sr))
     peak_env = maximum_filter1d(np.max(np.abs(x), axis=1), size=win * 2 + 1, mode="nearest")
-    # RMS smoothing for a less twitchy detector (uniform filter, not convolution).
-    level = np.sqrt(uniform_filter1d(peak_env ** 2, size=win, mode="nearest") + 1e-12)
+    level = np.sqrt(uniform_filter1d(peak_env ** 2, size=max(1, win // 2), mode="nearest") + 1e-12)
     level_db = 20.0 * np.log10(np.maximum(level, 1e-12))
     gain_db = _soft_knee_gain(level_db, threshold_db, max(ratio, 1.0), knee_db)
-    target = db_to_lin(gain_db + makeup_db)
-    a = 1.0 - math.exp(-1.0 / max(release * sr, 1.0))
-    target = lfilter([a], [1.0, a - 1.0], target) if _HAVE_SCIPY else target
-    return (x * target[:, None]).astype(np.float32)
+    target = db_to_lin(gain_db)
+    if _HAVE_SCIPY:
+        a_att = 1.0 - math.exp(-1.0 / max(attack * sr, 1.0))
+        a_rel = 1.0 - math.exp(-1.0 / max(release * sr, 1.0))
+        g_att = lfilter([a_att], [1.0, a_att - 1.0], target)
+        g_rel = lfilter([a_rel], [1.0, a_rel - 1.0], target)
+        # Follow faster reduction on transients, smooth recovery on release.
+        smoothed = np.minimum(g_att, g_rel)
+    else:
+        smoothed = target
+    wet = x * (smoothed * db_to_lin(makeup_db))[:, None]
+    m = clamp(mix, 0.0, 1.0)
+    out = x * (1.0 - m) + wet * m
+    return (out[:, 0] if was_mono else out).astype(np.float32)
 
 
 def limit(x: np.ndarray, sr: int, ceiling: float = 0.98, lookahead_ms: float = 5.0,
@@ -407,3 +483,106 @@ def tape(x: np.ndarray, sr: int, drive_amount: float = 1.2, wow: bool = True,
 def air(x: np.ndarray, sr: int, amount: float = 1.5) -> np.ndarray:
     """Gentle high-shelf 'air' lift for mixes that feel dull."""
     return high_shelf(x, sr, min(12000.0, sr * 0.45), amount, 0.7)
+
+
+def saturate(x: np.ndarray, sr: int, drive_db: float = 3.0, color: str = "warm",
+             mix: float = 1.0) -> np.ndarray:
+    """Musical analog saturation with subtle pre/de-emphasis for glue and warmth."""
+    arr = np.asarray(x, dtype=np.float64)
+    g = db_to_lin(drive_db)
+    kind = "tube" if color == "warm" else "tanh"
+    asym = 0.14 if color == "warm" else 0.0
+    wet = drive(arr * g, 1.0 if g <= 1.0 else min(g, 4.0), kind, asym=asym)
+    wet = wet / max(g * 0.75, 1.0) if g > 1.0 else wet
+    wet = highpass(wet, sr, 24.0, 0.707)
+    m = clamp(mix, 0.0, 1.0)
+    return (arr * (1.0 - m) + wet * m).astype(np.float32)
+
+
+def stereo_imager(x: np.ndarray, sr: int, width: float = 1.15,
+                  bass_mono_hz: float = 120.0) -> np.ndarray:
+    """Keep low end tight & mono while widening mids/highs safely."""
+    from .dsp import mono_below
+    y = mono_below(x, sr, bass_mono_hz)
+    return stereo_width(y, clamp(width, 0.0, 1.5))
+
+
+def vinyl_crackle(n: int, sr: int, dust: float = 0.35, hiss: float = 0.06,
+                  seed: int = 0) -> np.ndarray:
+    """Authentic lo-fi vinyl crackle, pops, and warm surface noise (stereo)."""
+    n = int(n)
+    if n <= 0:
+        return np.zeros((0, 2), dtype=np.float32)
+    rng = make_rng(seed, "vinyl")
+    out = np.zeros((n, 2), dtype=np.float64)
+    if hiss > 0:
+        nz = rng.standard_normal((n, 2))
+        nz = lowpass(highpass(nz, sr, 700.0, 0.7), sr, 6800.0, 0.7)
+        out += nz * (hiss * 0.015)
+    if dust > 0:
+        dur = n / float(sr)
+        n_pops = int(dur * (6.0 + 18.0 * clamp(dust, 0.0, 2.0)))
+        for _ in range(n_pops):
+            idx = int(rng.integers(0, max(1, n - 4)))
+            ln = min(n - idx, max(4, int(rng.uniform(0.0005, 0.0035) * sr)))
+            ch = int(rng.integers(0, 2))
+            imp = rng.standard_normal(ln) * np.exp(-np.arange(ln) / max(ln * 0.25, 1.0))
+            amp = rng.uniform(0.03, 0.22) * clamp(dust, 0.0, 1.5)
+            out[idx:idx + ln, ch] += imp * amp
+            if rng.random() < 0.35:
+                out[idx:idx + ln, 1 - ch] += imp * amp * 0.4
+    out = highpass(out, sr, 400.0, 0.7)
+    return out.astype(np.float32)
+
+
+def tape_stop_fx(x: np.ndarray, sr: int, start_frac: float = 0.0,
+                 curve: float = 2.2) -> np.ndarray:
+    """Apply a realistic turntable/tape slowdown brake to any buffer."""
+    from .dsp import pitch_shift_env
+    arr = np.asarray(x, dtype=np.float64)
+    n = len(arr)
+    if n == 0:
+        return arr.astype(np.float32)
+    s = int(clamp(start_frac, 0.0, 0.95) * n)
+    spd = np.ones(n, dtype=np.float64)
+    tail = n - s
+    if tail > 1:
+        u = np.linspace(0.0, 1.0, tail)
+        spd[s:] = np.maximum(0.0, (1.0 - u) ** max(curve, 0.5))
+    y = pitch_shift_env(arr, spd)
+    if tail > 16:
+        fade = np.linspace(1.0, 0.0, min(tail, int(0.08 * sr)))
+        if y.ndim == 2:
+            y[-len(fade):] *= fade[:, None]
+        else:
+            y[-len(fade):] *= fade
+    return y.astype(np.float32)
+
+
+def stutter_fx(x: np.ndarray, sr: int, bpm: float = 140.0, division: float = 0.25,
+               repeats: int = 4, start_frac: float = 0.5) -> np.ndarray:
+    """Beat-synced glitch stutter repeat for drops, transitions & hyperpop cuts."""
+    arr = np.asarray(x, dtype=np.float64).copy()
+    n = len(arr)
+    if n < 64:
+        return arr.astype(np.float32)
+    spb = 60.0 / max(float(bpm), 30.0)
+    seg = max(32, int(spb * max(float(division), 0.0625) * sr))
+    s = min(max(0, int(clamp(start_frac, 0.0, 0.9) * n)), max(0, n - seg))
+    grain = arr[s:s + seg].copy()
+    # Micro-fade grain edges to avoid nasty DC clicks.
+    mf = min(24, seg // 4)
+    if mf > 1:
+        ramp = np.linspace(0.0, 1.0, mf)
+        if grain.ndim == 2:
+            grain[:mf] *= ramp[:, None]
+            grain[-mf:] *= ramp[::-1, None]
+        else:
+            grain[:mf] *= ramp
+            grain[-mf:] *= ramp[::-1]
+    for k in range(max(1, int(repeats))):
+        p = s + k * seg
+        if p + seg > n:
+            break
+        arr[p:p + seg] = grain
+    return arr.astype(np.float32)

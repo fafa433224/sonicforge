@@ -91,17 +91,18 @@ def subtractive(freq: float, dur: float, sr: int = SR_DEFAULT, *,
     else:
         f = np.full(n, base, dtype=np.float64)
     if vibrato > 0:
-        vib = lfo(n, sr, vibrato_rate, "sine", seed=seed) * (vibrato / 100.0)
-        f = f * (1.0 + vib)
+        vib = lfo(n, sr, vibrato_rate, "sine", seed=seed) * vibrato
+        f = f * (2.0 ** (vib / 1200.0))
     # Filter cutoff follows key and envelope.
     cutoff_eff = float(cutoff) * (1.0 + key_track * math.log2(max(base, 1.0) / 261.63))
     cutoff_eff = clamp(cutoff_eff, 60.0, sr * 0.45)
     cutoff_end = cutoff_eff if cutoff_end is None else clamp(float(cutoff_end), 60.0, sr * 0.45)
+    n_uni = max(1, int(unison))
     layers = []
     for ch in range(2 if stereo else 1):
         acc = np.zeros(n, dtype=np.float64)
-        for v in range(max(1, unison)):
-            cents = detune[v % len(detune)] + rng.normal(0, 1.2)
+        for v in range(n_uni):
+            cents = detune[v % len(detune)] + rng.normal(0, 1.5)
             fv = f * (2.0 ** (cents / 1200.0))
             w = waves[v % len(waves)]
             ph0 = rng.uniform(0, 1)
@@ -115,15 +116,15 @@ def subtractive(freq: float, dur: float, sr: int = SR_DEFAULT, *,
                 y = pulse(fv, n, sr, 0.35, ph0)
             else:
                 y = sine(fv, n, sr, ph0)
-            acc += y / math.sqrt(max(len(detune), 1))
+            acc += y / math.sqrt(n_uni)
         # Static filter or swept filter.
         if cutoff_end != cutoff_eff:
             y = sweep_filter(acc, sr, cutoff_eff, cutoff_end, filter_type,
-                             resonance, block=256)
+                             resonance, block=192)
         else:
             y = _static_filter(acc, sr, filter_type, cutoff_eff, resonance)
         if noise_mix > 0:
-            nz = noise(n, noise_color, make_rng(seed, "noise"), seed)
+            nz = noise(n, noise_color, make_rng(seed + ch * 313, "noise"), seed + ch * 313)
             nz = bandpass(nz, sr, clamp(cutoff_eff * 1.4, 200, sr * 0.4), 0.8)
             y = y * (1 - noise_mix) + nz * noise_mix * 0.5
         env = adsr(n, sr, *amp_env)
@@ -170,17 +171,21 @@ def fm(freq: float, dur: float, sr: int = SR_DEFAULT, *,
         t = np.arange(n, dtype=np.float64) / sr
         base = freq * (2.0 ** ((detune * (1 if ch == 0 else -1)) / 1200.0))
         if vibrato > 0:
-            base = base * (1.0 + lfo(n, sr, 5.5, "sine", seed=seed) * (vibrato / 1200.0))
+            f_arr = base * (2.0 ** (lfo(n, sr, 5.5, "sine", seed=seed + ch) * (vibrato / 1200.0)))
+            base_ph = TWO_PI * np.cumsum(f_arr) / sr
+        else:
+            base_ph = TWO_PI * base * t
         env = adsr(n, sr, *amp_env)
-        carrier = np.sin(TWO_PI * base * t)
-        phase_mod = np.zeros(n)
+        carrier = np.sin(base_ph)
+        phase_mod = np.zeros(n, dtype=np.float64)
         for r, idx, dec in zip(ratios, indices, index_decays):
             i_env = idx * np.exp(-t / max(dec, 1e-3))
-            phase_mod += i_env * np.sin(TWO_PI * base * r * t + rng.uniform(0, 6.28))
+            phase_mod += i_env * np.sin(base_ph * r + rng.uniform(0, TWO_PI))
         if feedback > 0:
-            phase_mod += feedback * np.sin(TWO_PI * base * t + phase_mod * 0.7)
-        y = np.sin(TWO_PI * base * t + phase_mod) * env
-        y = y + 0.35 * carrier * env
+            fb_sig = np.sin(base_ph + phase_mod * 0.7)
+            phase_mod += feedback * np.sin(base_ph + feedback * 0.65 * fb_sig)
+        y = np.sin(base_ph + phase_mod) * env
+        y = y + 0.30 * carrier * env
         layers.append(y)
     out = np.stack(layers[:2], axis=1) if stereo and len(layers) >= 2 else layers[0]
     return normalize(out, 0.8)
@@ -196,37 +201,45 @@ def additive(freq: float, dur: float, sr: int = SR_DEFAULT, *,
              formants: Sequence[tuple[float, float, float]] | None = None,
              inharmonicity: float = 0.0,
              odd_only: bool = False,
+             harmonic_damp: float = 0.0,
              amp_env: Sequence[float] = (0.02, 0.3, 0.55, 0.4),
              vibrato: float = 0.0,
              vibrato_rate: float = 5.0,
              seed: int = 0,
              stereo: bool = False) -> np.ndarray:
-    """Additive voice with optional formant weighting and inharmonicity.
+    """Additive voice with optional formant weighting, inharmonicity & harmonic damping.
 
-    ``formants``: (frequency, bandwidth, gain). Bells use ``inharmonicity``
-    > 0 and a bright rolloff; strings use formants and slow attacks.
+    ``harmonic_damp`` > 0 decays upper harmonics faster than the fundamental,
+    like real pianos, acoustic strings and bells.
     """
     n = samples(dur, sr)
     if n <= 0:
         return np.zeros(0, dtype=np.float32)
     rng = make_rng(seed, "additive")
     t = np.arange(n, dtype=np.float64) / sr
-    vib = 1.0
     if vibrato > 0:
-        vib = 1.0 + lfo(n, sr, vibrato_rate, "sine", seed=seed) * (vibrato / 1200.0)
+        vib = 2.0 ** (lfo(n, sr, vibrato_rate, "sine", seed=seed) * (vibrato / 1200.0))
+    else:
+        vib = None
     f_arr = np.asarray(freq, dtype=np.float64)
     array_mode = f_arr.ndim > 0
     if array_mode:
         if f_arr.shape[0] != n:
             raise ValueError("freq array length must match the number of samples")
         f_base = float(np.mean(f_arr))
+        base_ph = TWO_PI * np.cumsum(f_arr * (vib if vib is not None else 1.0)) / sr
     else:
         f_base = float(f_arr)
+        if vib is not None:
+            base_ph = TWO_PI * np.cumsum(f_base * vib) / sr
+        else:
+            base_ph = TWO_PI * f_base * t
     y = np.zeros(n, dtype=np.float64)
     for k in range(1, harmonics + 1):
         if odd_only and k % 2 == 0:
             continue
-        fk_scalar = f_base * k * (1.0 + inharmonicity * (k * k - 1.0))
+        stretch = k * (1.0 + inharmonicity * (k * k - 1.0))
+        fk_scalar = f_base * stretch
         if fk_scalar >= sr * 0.45:
             break
         amp = 1.0 / (k ** max(rolloff, 0.05))
@@ -238,15 +251,10 @@ def additive(freq: float, dur: float, sr: int = SR_DEFAULT, *,
                 sigma = max(bw * ff / 2.0, 20.0)
                 w += g * math.exp(-0.5 * ((fk_scalar - ff) / sigma) ** 2)
             amp *= max(0.02, w)
-        if array_mode:
-            f_k = f_arr * k * (1.0 + inharmonicity * (k * k - 1.0))
-            if np.ndim(vib) > 0:
-                f_k = f_k * vib
-            phase = TWO_PI * np.cumsum(f_k) / sr
-        else:
-            f_k = f_base * k * (1.0 + inharmonicity * (k * k - 1.0))
-            phase = TWO_PI * f_k * t * vib
-        y += amp * np.sin(phase + rng.uniform(0, TWO_PI))
+        part = np.sin(base_ph * stretch + rng.uniform(0, TWO_PI)) * amp
+        if harmonic_damp > 0 and k > 1:
+            part *= np.exp(-t * harmonic_damp * (k - 1) * 0.55)
+        y += part
     y *= adsr(n, sr, *amp_env)
     return normalize(y, 0.8)
 
@@ -257,20 +265,27 @@ def wavetable(freq: float, dur: float, sr: int = SR_DEFAULT, *,
               morph_rate: float = 0.2,
               amp_env: Sequence[float] = (0.01, 0.2, 0.6, 0.3),
               seed: int = 0) -> np.ndarray:
-    """Morphing wavetable built from two harmonic spectra."""
+    """Morphing wavetable built from two harmonic spectra (fixed array truthiness bug)."""
     n = samples(dur, sr)
     if n <= 0:
         return np.zeros(0, dtype=np.float32)
-    t = np.arange(n, dtype=np.float64) / sr
+    f_arr = np.asarray(freq, dtype=np.float64)
+    if f_arr.ndim > 0:
+        base_ph = TWO_PI * np.cumsum(f_arr) / sr
+    else:
+        t = np.arange(n, dtype=np.float64) / sr
+        base_ph = TWO_PI * float(f_arr) * t
     m = 0.5 + 0.5 * lfo(n, sr, morph_rate, "sine", seed=seed)
-    y = np.zeros(n)
+    y = np.zeros(n, dtype=np.float64)
     for k in range(1, max(len(table_a), len(table_b)) + 1):
-        a = table_a[k - 1] if k - 1 < len(table_a) else 0.0
-        b = table_b[k - 1] if k - 1 < len(table_b) else 0.0
-        amp = a * (1 - m) + b * m
-        if amp <= 0:
+        if float(np.min(f_arr)) * k >= sr * 0.45:
+            break
+        a = float(table_a[k - 1]) if k - 1 < len(table_a) else 0.0
+        b = float(table_b[k - 1]) if k - 1 < len(table_b) else 0.0
+        amp = a * (1.0 - m) + b * m
+        if not np.any(amp > 1e-6):
             continue
-        y += amp * np.sin(TWO_PI * freq * k * t + 0.13 * k)
+        y += amp * np.sin(base_ph * k + 0.13 * k)
     y *= adsr(n, sr, *amp_env)
     return normalize(y, 0.8)
 
@@ -318,44 +333,54 @@ def karplus(freq: float, dur: float, sr: int = SR_DEFAULT, *,
             body: float = 0.3,
             pick: float = 0.2,
             seed: int = 0) -> np.ndarray:
-    """Karplus-Strong plucked string with a loop-filter approximation.
+    """Karplus-Strong plucked string with TRUE in-loop damping and fractional tuning.
 
-    Uses a sparse feedback comb (delay = one period) plus a static lowpass that
-    models the string's frequency-dependent damping. Brighter plucks use a
-    brighter excitation and a longer decay.
+    Using a 2-tap averaging filter directly inside the feedback polynomial ``a``
+    keeps rendering at C-speed via ``lfilter`` while making upper harmonics decay
+    naturally faster than fundamentals and keeping high notes accurately tuned.
     """
     n = samples(dur, sr)
     if n <= 0:
         return np.zeros(0, dtype=np.float32)
     rng = make_rng(seed, "karplus")
-    period = max(2, int(round(sr / max(freq, 1.0))))
-    exc = rng.standard_normal(period)
-    # Excitation low-pass: pick position + brightness.
-    exc = lowpass(exc, sr, 400 + 6000 * clamp(brightness, 0, 1), 0.7)
-    exc *= np.hanning(period)
+    exact_period = max(2.0, sr / max(float(freq), 1.0))
+    period = int(math.floor(exact_period))
+    frac = exact_period - period
+    # Blend damping (brightness) and fractional delay in the feedback polynomial.
+    damp = clamp(0.45 - 0.38 * clamp(brightness, 0.0, 1.0), 0.06, 0.48)
+    exc_len = max(2, period)
+    exc = rng.standard_normal(exc_len)
+    exc = lowpass(exc, sr, 700 + 7500 * clamp(brightness, 0, 1), 0.7)
+    exc *= np.hanning(exc_len)
     if pick > 0:
-        pos = int(clamp(pick, 0, 0.9) * period)
-        exc = exc - np.roll(exc, max(1, pos)) * 0.4
+        pos = max(1, int(clamp(pick, 0, 0.9) * exc_len))
+        exc = exc - np.roll(exc, pos) * 0.45
     # 60 dB decay over `decay` seconds.
-    periods = max(1.0, decay * freq)
-    g = 10.0 ** (-3.0 / (2.0 * periods))
-    a = np.zeros(period + 1)
+    periods = max(1.0, decay * max(float(freq), 1.0))
+    g = clamp(10.0 ** (-3.0 / max(periods, 1.0)), 0.85, 0.9992)
+    # In-loop 2-tap lowpass + fractional sample interpolation.
+    a = np.zeros(period + 3, dtype=np.float64)
     a[0] = 1.0
-    a[period] = -clamp(g, 0.0, 0.99999)
-    x = np.zeros(n)
-    x[:period] = exc
+    w0 = (1.0 - damp) * (1.0 - frac * 0.5)
+    w1 = damp * (1.0 - frac * 0.5) + (1.0 - damp) * (frac * 0.5)
+    w2 = damp * (frac * 0.5)
+    s_w = w0 + w1 + w2
+    a[period] = -g * (w0 / s_w)
+    a[period + 1] = -g * (w1 / s_w)
+    a[period + 2] = -g * (w2 / s_w)
+    x = np.zeros(n, dtype=np.float64)
+    m = min(n, exc_len)
+    x[:m] = exc[:m]
     if _HAVE_SCIPY:
         y = lfilter([1.0], a, x)
     else:  # pragma: no cover
         y = x.copy()
-        for i in range(period, n):
-            y[i] += g * y[i - period]
-    # Loop damping / body resonance.
-    y = lowpass(y, sr, 1200 + 6500 * clamp(brightness, 0, 1), 0.6)
+        for i in range(period + 1, n):
+            y[i] += g * ((1.0 - damp) * y[i - period] + damp * y[i - period - 1])
     if body > 0:
         from .dsp import peaking
-        y = peaking(y, sr, clamp(110 + 60 * math.log2(freq / 110), 80, 400), 3.0 * body, 1.2)
-    y *= adsr(n, sr, 0.001, 0.01, 1.0, min(0.05, dur * 0.2))
+        y = peaking(y, sr, clamp(110 + 60 * math.log2(max(float(freq), 20.0) / 110.0), 80, 420), 3.8 * body, 1.1)
+    y *= adsr(n, sr, 0.001, 0.01, 1.0, min(0.06, dur * 0.22))
     return normalize(y, 0.8)
 
 
@@ -462,61 +487,66 @@ def granular(dur: float, sr: int = SR_DEFAULT, *,
 # --------------------------------------------------------------------------------------
 # Drums (fully synthesized)
 # --------------------------------------------------------------------------------------
-def kick(sr: int = SR_DEFAULT, dur: float = 0.45, *, f0: float = 150.0, f1: float = 45.0,
-         pitch_time: float = 0.055, decay: float = 0.16, click: float = 0.4,
-         saturation: float = 0.5, sub: float = 0.25, seed: int = 0) -> np.ndarray:
-    """Synthesized kick drum: pitch-dropped sine, click transient, sub body."""
+def kick(sr: int = SR_DEFAULT, dur: float = 0.45, *, f0: float = 175.0, f1: float = 46.0,
+         pitch_time: float = 0.048, decay: float = 0.16, click: float = 0.48,
+         saturation: float = 0.75, sub: float = 0.28, seed: int = 0) -> np.ndarray:
+    """Punchy modern kick: tight pitch-drop sine, crisp beater click, warm saturation."""
     n = samples(dur, sr)
     if n <= 0:
         return np.zeros(0, dtype=np.float32)
     t = np.arange(n, dtype=np.float64) / sr
-    p_n = min(n, samples(pitch_time, sr))
-    f = np.full(n, f1, dtype=np.float64)
-    if p_n > 0:
-        f[:p_n] = np.geomspace(max(f0, 1.0), max(f1, 1.0), p_n)
+    # Smooth exponential pitch drop sounds far punchier than linear segments.
+    tau_p = max(pitch_time * 0.42, 0.008)
+    f = f1 + (f0 - f1) * np.exp(-t / tau_p)
     ph = np.cumsum(f) / sr
     body = np.sin(TWO_PI * ph) * np.exp(-t / max(decay, 1e-3))
     if sub > 0:
-        body += sub * np.sin(TWO_PI * max(f1 * 0.5, 20) * t) * np.exp(-t / max(decay * 1.6, 1e-3))
-    body *= adsr(n, sr, 0.0005, 0.01, 1.0, min(0.03, dur * 0.2))
+        body += sub * np.sin(TWO_PI * max(f1, 28.0) * t) * np.exp(-t / max(decay * 1.45, 1e-3))
+    body *= adsr(n, sr, 0.0004, 0.01, 1.0, min(0.03, dur * 0.2))
     if click > 0:
         rng = make_rng(seed, "kick")
-        c_len = min(n, samples(0.006, sr))
-        c = highpass(rng.standard_normal(c_len), sr, 1500)
-        c *= np.exp(-np.arange(c_len) / max(c_len / 3, 1))
-        body[:c_len] += c * click * 0.4
+        c_len = min(n, samples(0.008, sr))
+        c = bandpass(rng.standard_normal(c_len), sr, 2800.0, 0.9)
+        c *= np.exp(-np.arange(c_len) / max(c_len / 4.0, 1.0))
+        body[:c_len] += c * click * 0.55
+        # Subtle mid knock (180-320 Hz) helps kicks punch on phone speakers.
+        k_len = min(n, samples(0.025, sr))
+        body[:k_len] += 0.22 * click * np.sin(TWO_PI * 240.0 * t[:k_len]) * np.exp(-t[:k_len] / 0.007)
     if saturation > 0:
-        body = drive(body, saturation, "tanh")
+        body = drive(body, 1.0 + saturation * 0.85, "tube", asym=0.12)
     return normalize(body, 0.95)
 
 
-def snare(sr: int = SR_DEFAULT, dur: float = 0.28, *, tone: float = 185.0,
-          noise_amount: float = 0.75, decay: float = 0.11, brightness: float = 0.6,
-          snap: float = 0.35, seed: int = 0) -> np.ndarray:
-    """Snare drum: pitched body + band-passed noise + snap transient."""
+def snare(sr: int = SR_DEFAULT, dur: float = 0.28, *, tone: float = 190.0,
+          noise_amount: float = 0.72, decay: float = 0.115, brightness: float = 0.65,
+          snap: float = 0.45, seed: int = 0) -> np.ndarray:
+    """Crisp modern snare: phase-accurate pitched shell + snare wires + crack transient."""
     n = samples(dur, sr)
     if n <= 0:
         return np.zeros(0, dtype=np.float32)
     t = np.arange(n, dtype=np.float64) / sr
     rng = make_rng(seed, "snare")
-    body = np.sin(TWO_PI * tone * t * np.exp(-t * 3.0)) * np.exp(-t / max(decay * 0.8, 1e-3))
-    nz = rng.standard_normal(n)
-    nz = bandpass(nz, sr, 1800 + 3500 * brightness, 0.6)
-    nz *= np.exp(-t / max(decay, 1e-3))
-    y = body * (1 - noise_amount) + nz * noise_amount
+    # Proper integrated pitch drop (fixes old tone * t * exp(-3t) bug).
+    f_shell = tone + (tone * 1.15) * np.exp(-t / 0.018)
+    ph_shell = np.cumsum(f_shell) / sr
+    body = (np.sin(TWO_PI * ph_shell) + 0.35 * np.sin(TWO_PI * ph_shell * 1.62)) * np.exp(-t / max(decay * 0.55, 1e-3))
+    nz_raw = rng.standard_normal(n)
+    wires = bandpass(nz_raw, sr, 2200 + 3600 * brightness, 0.55) * np.exp(-t / max(decay, 1e-3))
+    air_nz = highpass(rng.standard_normal(n), sr, 5200) * np.exp(-t / max(decay * 0.75, 1e-3)) * 0.4
+    y = body * (1.0 - noise_amount * 0.75) + (wires + air_nz) * noise_amount
     if snap > 0:
-        s_len = min(n, samples(0.012, sr))
-        s = highpass(rng.standard_normal(s_len), sr, 4000)
-        s *= np.exp(-np.arange(s_len) / max(s_len / 4, 1))
-        y[:s_len] += s * snap * 0.5
-    y = drive(y, 0.8, "tanh")
-    y *= adsr(n, sr, 0.0005, 0.01, 1.0, min(0.04, dur * 0.2))
-    return normalize(y, 0.85)
+        s_len = min(n, samples(0.014, sr))
+        s = highpass(rng.standard_normal(s_len), sr, 3200)
+        s *= np.exp(-np.arange(s_len) / max(s_len / 4.0, 1.0))
+        y[:s_len] += s * snap * 0.65
+    y = drive(y, 1.35, "tube", asym=0.1)
+    y *= adsr(n, sr, 0.0004, 0.01, 1.0, min(0.04, dur * 0.2))
+    return normalize(y, 0.88)
 
 
 def hat(sr: int = SR_DEFAULT, dur: float = 0.06, *, open: bool = False,
         brightness: float = 0.8, seed: int = 0) -> np.ndarray:
-    """Hi-hat: six inharmonic square oscillators + noise, high-passed."""
+    """TR-808-style hi-hat: authentic metallic square cluster + crisp noise + tight HP."""
     if open:
         dur = max(dur, 0.35)
     n = samples(dur, sr)
@@ -524,42 +554,48 @@ def hat(sr: int = SR_DEFAULT, dur: float = 0.06, *, open: bool = False,
         return np.zeros(0, dtype=np.float32)
     t = np.arange(n, dtype=np.float64) / sr
     rng = make_rng(seed, "hat")
-    ratios = (2.0, 3.0, 4.16, 5.43, 6.79, 8.21)
-    base = 40.0 if not open else 35.0
-    y = np.zeros(n)
-    for r in ratios:
-        y += square(base * r, n, sr, rng.uniform(0, 1)) * (1.0 / math.sqrt(r))
-    y += rng.standard_normal(n) * 0.6
-    y = highpass(y, sr, 6500 - 1500 * brightness, 0.8)
-    decay = 0.22 if open else 0.035
+    # Classic TR-808 metallic oscillator bank frequencies (instead of old 40 Hz buzz!).
+    freqs = (205.3, 304.4, 369.6, 522.7, 540.0, 800.0)
+    metal = np.zeros(n, dtype=np.float64)
+    for f0 in freqs:
+        metal += square(f0 * rng.uniform(0.985, 1.015), n, sr, rng.uniform(0, 1))
+    metal = bandpass(metal / 6.0, sr, 9500.0 - 1500.0 * (1.0 - brightness), 1.4)
+    nz = highpass(rng.standard_normal(n), sr, 7200.0 - 1800.0 * brightness, 0.8) * 0.65
+    y = metal * 0.65 + nz
+    decay = 0.22 if open else 0.036
     y *= np.exp(-t / max(decay, 1e-3))
-    y *= adsr(n, sr, 0.0003, 0.005, 1.0, min(0.02, dur * 0.3))
-    return normalize(y, 0.55)
+    # Tiny crisp stick transient.
+    c_len = min(n, samples(0.003, sr))
+    y[:c_len] += highpass(rng.standard_normal(c_len), sr, 8000) * 0.35 * np.exp(-np.arange(c_len) / max(c_len / 2.5, 1))
+    y *= adsr(n, sr, 0.0002, 0.004, 1.0, min(0.02, dur * 0.3))
+    return normalize(y, 0.58)
 
 
 def clap(sr: int = SR_DEFAULT, dur: float = 0.3, *, bursts: int = 4,
          decay: float = 0.075, brightness: float = 0.55, seed: int = 0) -> np.ndarray:
-    """Clap: several short noise bursts plus a diffuse tail."""
+    """Humanized multi-hand clap: jittered bursts + bright snap + stereo spread."""
     n = samples(dur, sr)
     if n <= 0:
         return np.zeros(0, dtype=np.float32)
     rng = make_rng(seed, "clap")
     t = np.arange(n, dtype=np.float64) / sr
-    y = np.zeros(n)
+    y = np.zeros(n, dtype=np.float64)
     for b in range(max(1, bursts)):
-        start = int(b * 0.011 * sr)
+        jitter = rng.uniform(-0.0025, 0.0025) if b > 0 else 0.0
+        start = max(0, int((b * 0.0115 + jitter) * sr))
         if start >= n:
             break
-        ln = min(n - start, samples(0.03, sr))
+        ln = min(n - start, samples(0.028, sr))
         burst = rng.standard_normal(ln)
-        burst = bandpass(burst, sr, 1100 + 900 * brightness, 1.1)
-        burst *= np.exp(-np.arange(ln) / max(ln / 4, 1))
-        y[start:start + ln] += burst * (0.8 ** b)
+        burst = bandpass(burst, sr, (1150 + 950 * brightness) * rng.uniform(0.9, 1.15), 1.0)
+        burst *= np.exp(-np.arange(ln) / max(ln / 4.2, 1.0))
+        y[start:start + ln] += burst * (0.85 ** b)
     tail = rng.standard_normal(n)
-    tail = bandpass(tail, sr, 1500, 0.7) * np.exp(-t / max(decay * 2.5, 1e-3))
-    y += tail * 0.35
-    y *= adsr(n, sr, 0.0005, 0.01, 1.0, min(0.05, dur * 0.2))
-    return normalize(y, 0.8)
+    tail = bandpass(tail, sr, 1450 + 700 * brightness, 0.65) * np.exp(-t / max(decay * 2.2, 1e-3))
+    y += tail * 0.38
+    y = drive(y, 1.25, "tanh")
+    y *= adsr(n, sr, 0.0004, 0.01, 1.0, min(0.05, dur * 0.2))
+    return normalize(y, 0.82)
 
 
 def tom(sr: int = SR_DEFAULT, dur: float = 0.4, *, f0: float = 120.0,
@@ -624,22 +660,22 @@ def rim(sr: int = SR_DEFAULT, dur: float = 0.09, *, tone: float = 1700.0,
     return normalize(y * adsr(n, sr, 0.0005, 0.005, 1, 0.02), 0.8)
 
 
-def kick808(sr: int = SR_DEFAULT, dur: float = 0.8, *, f0: float = 80.0, f1: float = 41.0,
-         decay: float = 0.5, drive_amount: float = 0.6, glide: float | None = None,
+def kick808(sr: int = SR_DEFAULT, dur: float = 0.8, *, f0: float = 95.0, f1: float = 41.0,
+         decay: float = 0.5, drive_amount: float = 0.75, glide: float | None = None,
          seed: int = 0) -> np.ndarray:
-    """Long 808-style sub kick with optional pitch glide (for slides)."""
+    """Long 808-style sub kick with warm tube harmonics (audible on phone speakers) and glide."""
     n = samples(dur, sr)
     if n <= 0:
         return np.zeros(0, dtype=np.float32)
     t = np.arange(n, dtype=np.float64) / sr
-    f = np.full(n, f1, dtype=np.float64)
-    p_n = min(n, samples(0.06, sr))
-    if p_n:
-        f[:p_n] = np.geomspace(max(f0, 1.0), max(f1, 1.0), p_n)
+    f = f1 + (f0 - f1) * np.exp(-t / 0.028)
     if glide is not None:
         f = f * (2.0 ** (glide * np.linspace(0, 1, n) / 12.0))
-    y = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-t / max(decay, 1e-3))
-    y = drive(y, drive_amount, "tanh")
+    ph = np.cumsum(f) / sr
+    # Fundamental + subtle 2nd harmonic warmth so tiny speakers still translate the bassline.
+    y = (np.sin(TWO_PI * ph) + 0.14 * np.sin(TWO_PI * ph * 2.0)) * np.exp(-t / max(decay, 1e-3))
+    y = drive(y, 1.0 + drive_amount * 0.9, "tube", asym=0.16)
+    y = lowpass(y, sr, 420.0, 0.7)
     return normalize(y * adsr(n, sr, 0.001, 0.01, 1.0, min(0.06, dur * 0.2)), 0.95)
 
 

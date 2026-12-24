@@ -18,14 +18,17 @@ from ..core.dsp import (
     TWO_PI,
     adsr,
     bandpass,
+    bitcrush,
     dc_block,
     drive,
+    exciter,
     expdecay,
     highpass,
     high_shelf,
     lowpass,
     low_shelf,
     lfo,
+    mono_below,
     noise,
     peaking,
     perc_env,
@@ -33,6 +36,7 @@ from ..core.dsp import (
     sine,
     smoothstep,
     square,
+    supersaw,
     sweep_filter,
     triangle,
 )
@@ -44,9 +48,14 @@ from ..core.fx import (
     flanger,
     haas,
     reverb,
+    saturate,
+    stereo_imager,
     stereo_width,
+    stutter_fx,
     tape,
+    tape_stop_fx,
     transient,
+    vinyl_crackle,
     wow_flutter,
 )
 from ..core.synths import (
@@ -224,16 +233,17 @@ def impact(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 1.1, *,
                             grain_ms=10, base_freq=1400 * pitch,
                             pitch_spread=0.7, brightness=0.5 + 0.5 * brightness,
                             pan_spread=1.0, seed=seed + 19) * (deb * 0.55)
-    # Assemble mono first, then widen.
+    # Assemble body mono first, widen, then preserve true stereo debris panning.
     mono = np.zeros(n)
     mono[: len(sub_y)] += sub_y[:n]
     mono[: len(body)] += body[:n] * 0.9
     mono[: len(click)] += click[:n]
-    if len(debris_y):
-        mono[: len(debris_y)] += debris_y.mean(axis=1)[:n] if debris_y.ndim == 2 else debris_y[:n]
     if brightness > 0.5:
         mono = air(mono, sr, (brightness - 0.5) * 3.0)
     out = stereoize(mono, sr, 0.55, seed)
+    if len(debris_y):
+        d_st = as_stereo(debris_y)[:n]
+        out[: len(d_st)] += d_st
     out = _with_reverb(out, sr, "room" if size < 1.2 else "hall", reverb_mix, seed)
     return _finish(out, sr, 0.95)
 
@@ -323,7 +333,8 @@ def down_riser(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 1.6, **kw) -> n
 
 def reverse_riser(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 1.8, **kw) -> np.ndarray:
     """Reverse cymbal / reverse whoosh: energy grows into the cut."""
-    kw.setdefault("reverse", True)
+    kw.setdefault("reverse", False)
+    kw.setdefault("curve", 2.0)
     kw.setdefault("f_start", 300)
     kw.setdefault("f_end", 7000)
     return riser(sr, seed, dur, **kw)
@@ -457,7 +468,8 @@ def ui_tone(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.14, *,
         y[start:start + ln] += tone * env
     if click > 0:
         c = _noise_burst(sr, 0.004, 3200, 1.0, 0.0015, "white", seed + 3, click * 0.5)
-        y[: len(c)] += c
+        ln_c = min(len(c), n)
+        y[:ln_c] += c[:ln_c]
     out = stereoize(y, sr, 0.2, seed)
     out = _with_reverb(out, sr, "room", verb, seed)
     return _finish(out, sr, 0.6)
@@ -1034,7 +1046,7 @@ def ambience(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 8.0, *,
             if ln <= 2:
                 continue
             f = rng.uniform(900, 1600) * np.geomspace(1.2, 0.8, ln)
-            drip = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-np.arange(ln) / 0.05)
+            drip = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-np.arange(ln) / (0.05 * sr))
             y[start:start + ln, 0] += drip * rng.uniform(0.1, 0.3)
             y[start:start + ln, 1] += np.roll(drip, int(0.008 * sr))[:ln] * rng.uniform(0.05, 0.15)
         y = _with_reverb(y, sr, "cathedral", 0.35, seed)
@@ -1090,8 +1102,9 @@ def ambience(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 8.0, *,
             ln = min(n - start, _n(0.6, sr))
             if ln <= 2:
                 continue
-            f = rng.uniform(200, 500)
-            whisper = bandpass(rng.standard_normal((ln, 2)), sr, 1600, 1.8)
+            f = rng.uniform(220, 480)
+            whisper = bandpass(rng.standard_normal((ln, 2)), sr, 1400 + f, 1.8)
+            whisper += 0.35 * np.sin(TWO_PI * f * np.arange(ln) / sr)[:, None] * 0.2
             whisper *= (adsr(ln, sr, 0.1, 0.2, 0.5, 0.3) * 0.06)[:, None]
             place(y, whisper, start)
     elif kind in ("battle", "war_zone"):
@@ -1117,6 +1130,45 @@ def ambience(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 8.0, *,
                 continue
             thunder = lowpass(rng.standard_normal((ln, 2)), sr, 180) * np.exp(-np.arange(ln) / (ln * 0.25))[:, None]
             place(y, thunder * 0.5, start)
+    elif kind == "vinyl":
+        y = vinyl_crackle(n, sr, dust=0.65, hiss=0.08, seed=seed)
+    elif kind == "lofi_room":
+        y = 0.08 * lowpass(_stereo_noise(n, sr, "pink", seed), sr, 850)
+        y += vinyl_crackle(n, sr, dust=0.55, hiss=0.07, seed=seed + 3) * 0.75
+        rain_soft = bandpass(_stereo_noise(n, sr, "pink", seed + 7), sr, 1500, 0.4) * 0.12
+        y += rain_soft
+    elif kind == "cyberpunk_rain":
+        y = 0.32 * bandpass(_stereo_noise(n, sr, "pink", seed), sr, 2200, 0.45)
+        y += 0.16 * highpass(_stereo_noise(n, sr, "white", seed + 2), sr, 5000)
+        drone = supersaw(55.0, n, sr, voices=3, detune_cents=14.0, stereo=True, seed=seed + 5)
+        drone = lowpass(drone, sr, 240.0, 0.9) * 0.22
+        y += drone
+        y = _with_reverb(y, sr, "tunnel", 0.22, seed)
+    elif kind == "coffee_shop":
+        y = bandpass(_stereo_noise(n, sr, "pink", seed), sr, 650, 0.45) * 0.22
+        for i in range(max(4, int(dur * 2.2))):
+            start = _n(rng.uniform(0, dur * 0.85), sr)
+            ln = min(n - start, _n(rng.uniform(0.18, 0.55), sr))
+            if ln <= 4:
+                continue
+            mumble = formant_voice(rng.uniform(95, 220), ln / sr, sr,
+                                   vowel=rng.choice(list("aeou")), breath=0.22,
+                                   amp_env=(0.04, 0.15, 0.5, 0.25), seed=seed + i)
+            place(y, pan(mumble * rng.uniform(0.05, 0.12), rng.uniform(-0.8, 0.8)), start)
+        for i in range(max(1, int(dur * 0.7))):
+            start = _n(rng.uniform(0, dur * 0.92), sr)
+            clink = modal(rng.uniform(1800, 3200), 0.18, sr, modes=((1.0, 1.0, 0.08), (2.7, 0.4, 0.04)),
+                          decay=0.06, noise=0.05, seed=seed + 90 + i)
+            place(y, pan(clink * 0.09, rng.uniform(-0.7, 0.7)), start)
+    elif kind == "night_crickets":
+        y = 0.04 * lowpass(_stereo_noise(n, sr, "brown", seed), sr, 420)
+        for c_idx in range(4):
+            cf = rng.uniform(3700, 4800)
+            c_pan = rng.uniform(-0.85, 0.85)
+            pulse_rate = rng.uniform(12.0, 18.0)
+            burst_env = (0.5 + 0.5 * np.sin(TWO_PI * (0.8 + c_idx * 0.17) * t + c_idx)) ** 3
+            chirp = np.sin(TWO_PI * cf * t) * (0.5 + 0.5 * np.sin(TWO_PI * pulse_rate * t)) ** 2 * burst_env
+            y += pan(chirp * 0.08, c_pan)
     else:
         y = 0.2 * lowpass(_stereo_noise(n, sr, "pink", seed), sr, 1200)
     y = np.asarray(y) * intensity
@@ -1180,7 +1232,8 @@ def texture(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.9, *,
         body = modal(220, dur, sr, modes=((1.0, 1, 0.2), (2.0, 0.5, 0.12), (3.4, 0.3, 0.08)),
                      decay=0.15, noise=0.2, seed=seed + 1) * 0.6
         y = body.copy()
-        y[: len(crack)] += crack[:n]
+        ln_c = min(len(crack), n)
+        y[:ln_c] += crack[:ln_c]
         y = stereoize(y, sr, 0.5, seed)
     elif kind in ("rock_slide", "landslide"):
         y = granular(dur, sr, density=80, grain_ms=25, base_freq=500,
@@ -1236,41 +1289,53 @@ def stinger(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 2.5, *,
     """Cinematic stingers: braams, hits, logo chimes, sub drops, tape stops."""
     if kind in ("braam", "brass_hit", "trailer_braam"):
         n = _n(dur, sr)
-        y = np.zeros(n)
-        for f, g in ((36.7, 1.0), (73.4, 0.6), (110.0, 0.45), (146.8, 0.3), (220.0, 0.15)):
-            y += g * saw(f, n, sr, seed * 0.01) * 0.35
-        env = adsr(n, sr, 0.18, 0.3, 0.7, min(1.4, dur * 0.6))
-        y = drive(y * env, 2.2, "tanh")
-        y += 0.25 * noise(n, "brown", make_rng(seed, "braam"), seed) * env
-        y = lowpass(y, sr, 2500)
-        out = stereoize(y, sr, 0.8, seed)
-        out = _with_reverb(out, sr, "cathedral", 0.35, seed)
+        y = np.zeros((n, 2), dtype=np.float64)
+        for f, g, det in ((36.7, 0.85, 16.0), (73.4, 0.65, 22.0), (110.0, 0.42, 18.0), (146.8, 0.28, 14.0)):
+            y += g * supersaw(f, n, sr, voices=5, detune_cents=det, stereo=True, seed=seed + int(f))
+        sub = _sub_thump(sr, dur, 92.0, 34.0, dur * 0.45, 0.85, 0.08)
+        y += sub[:, None]
+        env = adsr(n, sr, 0.09, 0.35, 0.74, min(1.3, dur * 0.55))
+        y = sweep_filter(y, sr, 420.0, 4200.0, "lowpass", 1.15, block=192)
+        y = drive(y * env[:, None], 1.9, "tanh")
+        y += 0.18 * _stereo_noise(n, sr, "brown", seed + 17) * env[:, None]
+        out = mono_below(y, sr, 120.0)
+        out = _with_reverb(out, sr, "cathedral", 0.38, seed)
         return _finish(out, sr, 0.95)
     if kind in ("sting", "horror_sting", "dissonant_sting"):
         n = _n(dur, sr)
-        y = np.zeros(n)
-        for f in (220.0, 233.1, 311.1, 466.1):
-            y += 0.3 * saw(f, n, sr, seed * 0.01 + f * 0.001)
-        env = adsr(n, sr, 0.003, 0.2, 0.35, min(1.2, dur * 0.7))
-        y = drive(y * env, 1.2, "tanh")
-        out = stereoize(y, sr, 0.9, seed)
-        return _finish(_with_reverb(out, sr, "hall", 0.4, seed), sr, 0.9)
+        t = _t(n, sr)
+        y = np.zeros((n, 2), dtype=np.float64)
+        for i, f in enumerate((220.0, 233.1, 311.1, 466.1, 622.3)):
+            glide = f * (1.0 + 0.018 * np.sin(TWO_PI * 5.2 * t + i) + 0.03 * (t / max(dur, 1e-3)))
+            y += 0.26 * supersaw(glide.mean(), n, sr, voices=3, detune_cents=15.0, stereo=True, seed=seed + i)
+        bow = bandpass(_stereo_noise(n, sr, "white", seed + 29), sr, 3200.0, 1.3) * 0.14
+        env = adsr(n, sr, 0.008, 0.22, 0.4, min(1.2, dur * 0.68))
+        out = sweep_filter((y + bow) * env[:, None], sr, 600.0, 7200.0, "lowpass", 1.1, block=192)
+        out = drive(out, 1.35, "tanh")
+        return _finish(_with_reverb(out, sr, "hall", 0.42, seed), sr, 0.92)
     if kind in ("logo", "logo_chime", "ident"):
         return chime(sr, seed, dur, notes=(523.25, 659.25, 783.99, 1046.5),
-                     spacing=0.09, decay=0.7, shimmer=0.3, verb=0.3)
+                     spacing=0.09, decay=0.7, shimmer=0.32, verb=0.32)
     if kind in ("sub_drop", "drop"):
         n = _n(dur, sr)
-        f = np.geomspace(140, 25, n)
-        y = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-np.arange(n) / max(0.35 * dur * sr, 1))
-        y = drive(y, 1.8, "tanh")
-        out = stereoize(y, sr, 0.2, seed)
+        t = _t(n, sr)
+        f = np.geomspace(150.0, 26.0, n)
+        ph = TWO_PI * np.cumsum(f) / sr
+        env = np.exp(-t / max(0.36 * dur, 0.08))
+        # Add subtle 2nd/3rd harmonics + punch click so phone speakers feel the drop!
+        y = (np.sin(ph) + 0.28 * np.sin(ph * 2.0) + 0.1 * np.sin(ph * 3.0)) * env
+        click = _noise_burst(sr, 0.014, 1800, 0.8, 0.004, "white", seed, 0.5)
+        ln_c = min(len(click), n)
+        y[:ln_c] += click[:ln_c]
+        y = drive(y, 1.9, "tanh")
+        out = stereo_imager(stereoize(y, sr, 0.35, seed), sr, width=1.1, bass_mono_hz=120.0)
         return _finish(out, sr, 0.95)
     if kind in ("boom", "hit_boom", "deep_boom"):
         return impact(sr, seed, dur, material="stone", size=1.8, pitch=0.7,
                       decay=1.4, reverb_mix=0.3)
     if kind in ("reverse_cymbal", "reverse_swell"):
         n = _n(dur, sr)
-        c = cymbal(sr, dur * 0.9, brightness=0.7, seed=seed)
+        c = cymbal(sr, dur * 0.9, brightness=0.75, seed=seed)
         c = c[::-1]
         c = c[:n] if len(c) >= n else np.pad(c, (0, n - len(c)))
         env = (np.linspace(0, 1, n) ** 2.2)
@@ -1279,49 +1344,58 @@ def stinger(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 2.5, *,
     if kind in ("orchestral_hit", "timpani_hit"):
         timp = modal(85, dur, sr, modes=((1.0, 1, 0.4), (1.5, 0.5, 0.25), (2.0, 0.3, 0.15)),
                      decay=0.5, noise=0.15, seed=seed) * 0.8
-        braam = stinger(sr, seed + 1, dur * 0.8, kind="braam") * 0.5
+        braam = stinger(sr, seed + 1, dur * 0.8, kind="braam") * 0.55
         timp = as_stereo(timp)
         y = timp[:len(braam)] if len(timp) >= len(braam) else np.pad(timp, ((0, len(braam) - len(timp)), (0, 0)))
-        return _finish(y + braam, sr, 0.9)
+        return _finish(y + braam, sr, 0.92)
     if kind in ("trailer_hit", "epic_hit"):
         b = stinger(sr, seed, dur, kind="braam") * 0.8
-        imp = impact(sr, seed + 1, dur * 0.8, size=1.4, reverb_mix=0.3) * 0.6
+        imp = impact(sr, seed + 1, dur * 0.8, size=1.4, reverb_mix=0.3) * 0.65
         y = b[:len(imp)] if len(b) >= len(imp) else np.pad(b, ((0, len(imp) - len(b)), (0, 0)))
         return _finish(y + imp, sr, 0.95)
     if kind in ("transition", "whoosh_hit"):
-        w = whoosh(sr, seed, dur * 0.6, f_start=400, f_end=6000, air_amount=0.6)
-        imp = impact(sr, seed + 1, dur * 0.5, size=0.9, reverb_mix=0.2)
+        w = whoosh(sr, seed, dur * 0.6, f_start=400, f_end=6500, air_amount=0.65)
+        imp = impact(sr, seed + 1, dur * 0.55, size=0.95, reverb_mix=0.22)
         y = np.zeros((max(len(w), len(imp) + int(len(w) * 0.5)), 2))
         place(y, w, 0)
-        place(y, imp, len(w) - len(imp))
-        return _finish(y, sr, 0.9)
+        place(y, imp, max(0, len(w) - len(imp) // 2))
+        return _finish(y, sr, 0.92)
     if kind in ("tape_stop", "tape_slow"):
         n = _n(dur, sr)
-        t = _t(n, sr)
-        f = 220 * (1 - 0.85 * (t / dur)) ** 1.5
-        y = np.sin(TWO_PI * np.cumsum(f) / sr) + 0.4 * np.sin(TWO_PI * np.cumsum(f * 1.5) / sr)
-        y *= np.exp(-t / (dur * 0.8))
-        y = wow_flutter(y, sr, 0.8, 0.004)
-        out = stereoize(y, sr, 0.5, seed)
-        return _finish(tape(out, sr, 1.0, wow=False), sr, 0.8)
+        src = supersaw(220.0, n, sr, voices=5, detune_cents=16.0, stereo=True, seed=seed) * 0.5
+        src += supersaw(329.63, n, sr, voices=3, detune_cents=12.0, stereo=True, seed=seed + 3) * 0.35
+        src += supersaw(440.0, n, sr, voices=3, detune_cents=14.0, stereo=True, seed=seed + 7) * 0.25
+        src = lowpass(src, sr, 4800.0, 0.8)
+        y = tape_stop_fx(src, sr, start_frac=0.08, curve=1.8)
+        return _finish(tape(y, sr, 1.15, wow=True), sr, 0.88)
     if kind in ("glitch", "digital_glitch"):
         n = _n(dur, sr)
         rng = make_rng(seed, "glitch")
-        y = np.zeros(n)
-        for i in range(int(dur * 30)):
-            start = _n(rng.uniform(0, dur * 0.98), sr)
-            ln = min(n - start, _n(rng.uniform(0.003, 0.02), sr))
-            if ln <= 1:
+        y = np.zeros((n, 2), dtype=np.float64)
+        for i in range(max(6, int(dur * 26))):
+            start = _n(rng.uniform(0, max(dur - 0.02, 0.01)), sr)
+            ln = min(n - start, _n(rng.uniform(0.008, 0.045), sr))
+            if ln <= 4:
                 continue
-            y[start:start + ln] += rng.standard_normal(ln) * rng.uniform(0.1, 0.6)
-        y = highpass(y, sr, 500)
-        return _finish(stereoize(y, sr, 0.8, seed), sr, 0.75)
+            mode = int(rng.integers(0, 3))
+            if mode == 0:
+                seg = square(rng.uniform(180, 3200), ln, sr)
+                seg = bitcrush(seg, bits=5.0, downsample=int(rng.integers(4, 14)))
+            elif mode == 1:
+                f = np.geomspace(rng.uniform(600, 4200), rng.uniform(120, 900), ln)
+                seg = np.sin(TWO_PI * np.cumsum(f) / sr + 2.5 * np.sin(TWO_PI * np.cumsum(f * 1.4) / sr))
+            else:
+                seg = bitcrush(rng.standard_normal(ln), bits=4.0, downsample=int(rng.integers(6, 18)))
+            place(y, pan(seg * rng.uniform(0.2, 0.75), rng.uniform(-0.95, 0.95)), start)
+        y = stutter_fx(y, sr, bpm=150.0, division=0.125, repeats=4, start_frac=float(rng.uniform(0.2, 0.6)))
+        return _finish(highpass(y, sr, 180.0), sr, 0.85)
     if kind in ("tension", "tension_drone"):
         n = _n(dur, sr)
-        y = 0.4 * np.sin(TWO_PI * 55 * _t(n, sr)) + 0.2 * np.sin(TWO_PI * 58.3 * _t(n, sr))
-        y += 0.15 * noise(n, "brown", make_rng(seed, "tension"), seed)
-        y *= adsr(n, sr, 0.2, 0.5, 0.7, min(1.5, dur * 0.5))
-        return _finish(stereoize(y, sr, 0.6, seed), sr, 0.8)
+        y = supersaw(55.0, n, sr, voices=3, detune_cents=22.0, stereo=True, seed=seed) * 0.42
+        y += 0.25 * np.sin(TWO_PI * 58.3 * _t(n, sr))[:, None]
+        y += 0.16 * _stereo_noise(n, sr, "brown", seed + 9)
+        y = lowpass(y, sr, 650.0, 0.8) * adsr(n, sr, 0.2, 0.5, 0.72, min(1.5, dur * 0.5))[:, None]
+        return _finish(y, sr, 0.84)
     return stinger(sr, seed, dur, kind="braam")
 
 
@@ -1388,7 +1462,8 @@ def foley(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
         y = modal(2400, dur, sr, modes=((1, 1, 0.1), (1.5, 0.4, 0.06)),
                   decay=0.08, noise=0.05, seed=seed)[:n] * 0.5
         nz = _noise_burst(sr, 0.02, 4000, 2.0, 0.003, "white", seed + 1, 0.2)
-        y[: len(nz)] += nz
+        ln_c = min(len(nz), n)
+        y[:ln_c] += nz[:ln_c]
         y = stereoize(y, sr, 0.3, seed)
     elif kind in ("glass_clink", "clink"):
         y = modal(1200, dur, sr, modes=((1, 1, 0.15), (2.76, 0.5, 0.09)),
@@ -1520,7 +1595,8 @@ def foley(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
         y = granular(dur, sr, density=150, grain_ms=8, base_freq=2600,
                      pitch_spread=1.0, brightness=1.0, seed=seed).mean(axis=1) * 0.5
         nz = _noise_burst(sr, 0.03, 1500, 0.8, 0.01, "white", seed + 1, 0.4)
-        y[: len(nz)] += nz
+        ln_c = min(len(nz), n)
+        y[:ln_c] += nz[:ln_c]
         y = stereoize(y, sr, 0.9, seed)
     elif kind in ("applause", "clap_crowd"):
         y = np.zeros((n, 2))
@@ -1555,6 +1631,237 @@ def foley(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
     else:
         y = _noise_burst(sr, dur, 1500, 0.7, 0.08, "pink", seed, 0.5)
     return _finish(np.asarray(y), sr, 0.75)
+
+
+# --------------------------------------------------------------------------------------
+# Viral social media / YouTube creator SFX
+# --------------------------------------------------------------------------------------
+def viral_sfx(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
+              kind: str = "vine_boom", **_) -> np.ndarray:
+    """High-impact procedural sound effects tuned for TikTok, Reels & YouTube edits."""
+    n = _n(dur, sr)
+    if n <= 0:
+        return np.zeros((0, 2), dtype=np.float32)
+    t = _t(n, sr)
+    rng = make_rng(seed, "viral-" + kind)
+
+    if kind == "vine_boom":
+        f = np.geomspace(132.0, 32.0, n)
+        ph = TWO_PI * np.cumsum(f) / sr
+        env = np.exp(-t / max(dur * 0.48, 0.12))
+        y = (np.sin(ph) + 0.38 * np.sin(ph * 2.0) + 0.15 * np.sin(ph * 3.0)) * env
+        punch = _noise_burst(sr, 0.025, 420.0, 0.9, 0.009, "pink", seed, 0.7)
+        ln_p = min(len(punch), n)
+        y[:ln_p] += punch[:ln_p]
+        y = drive(y, 2.8, "tanh")
+        out = stereo_imager(stereoize(y, sr, 0.42, seed), sr, width=1.15, bass_mono_hz=110.0)
+        return _finish(_with_reverb(out, sr, "tight_room", 0.24, seed), sr, 0.96)
+
+    if kind == "bass_boost_hit":
+        f = np.geomspace(165.0, 34.0, n)
+        ph = TWO_PI * np.cumsum(f) / sr
+        y = np.sin(ph) * np.exp(-t / max(dur * 0.45, 0.1))
+        y += 0.45 * supersaw(55.0, n, sr, voices=3, detune_cents=18.0, stereo=False, seed=seed) * np.exp(-t / 0.18)
+        y = drive(lowpass(y, sr, 1800.0), 3.6, "tube", asym=0.14)
+        out = _with_reverb(stereoize(y, sr, 0.3, seed), sr, "gated", 0.18, seed)
+        return _finish(out, sr, 0.96)
+
+    if kind == "bubble_pop":
+        f = np.geomspace(240.0, 1180.0, n)
+        y = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-t / max(dur * 0.28, 0.015))
+        y = y * (1.0 - np.exp(-t / 0.002))
+        return _finish(stereoize(y, sr, 0.25, seed), sr, 0.85)
+
+    if kind == "pop_crisp":
+        f = np.geomspace(190.0, 740.0, min(n, _n(0.06, sr)))
+        y = np.zeros(n)
+        y[:len(f)] = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-np.arange(len(f)) / max(0.014 * sr, 1))
+        ck = _noise_burst(sr, 0.012, 2600.0, 1.1, 0.003, "white", seed, 0.7)
+        y[:min(len(ck), n)] += ck[:min(len(ck), n)]
+        return _finish(stereoize(y, sr, 0.2, seed), sr, 0.9)
+
+    if kind == "cash_register":
+        # Drawer clunk + bright dual bell cha-ching!
+        y = np.zeros(n)
+        cl = _noise_burst(sr, 0.06, 1400.0, 0.9, 0.018, "pink", seed, 0.6)
+        y[:min(len(cl), n)] += cl[:min(len(cl), n)]
+        for idx, (at, freq) in enumerate(((0.08, 1318.5), (0.14, 1975.5))):
+            s = _n(at, sr)
+            if s >= n:
+                break
+            b = modal(freq, max(0.1, (n - s) / sr), sr,
+                      modes=((1.0, 1.0, 0.6), (2.756, 0.45, 0.35), (5.4, 0.22, 0.18)),
+                      decay=0.5, noise=0.04, seed=seed + idx)
+            place(y, b * 0.85, s)
+        return _finish(_with_reverb(stereoize(y, sr, 0.45, seed), sr, "room", 0.2, seed), sr, 0.9)
+
+    if kind == "subscribe_bell":
+        return chime(sr, seed, dur, notes=(1046.5, 1318.5, 1568.0, 2093.0),
+                     spacing=0.055, decay=0.65, shimmer=0.35, verb=0.32)
+
+    if kind == "record_scratch":
+        # Expressive forward-back vinyl chirp scratch.
+        rate = np.sin(TWO_PI * 3.8 * t / max(dur, 0.15)) * (1.0 - 0.35 * t / max(dur, 0.15))
+        f = 420.0 + 980.0 * np.abs(rate)
+        y = saw(f, n, sr) * 0.55 + square(f * 0.5, n, sr) * 0.35
+        y = bandpass(y, sr, 1250.0, 0.85) * (0.65 + 0.35 * np.abs(rate))
+        y += 0.2 * vinyl_crackle(n, sr, dust=0.6, hiss=0.08, seed=seed).mean(axis=1)
+        return _finish(drive(stereoize(y, sr, 0.35, seed), 1.4, "tanh"), sr, 0.9)
+
+    if kind == "vhs_rewind":
+        f = np.geomspace(220.0, 2400.0, n) * (1.0 + 0.12 * np.sin(TWO_PI * 28.0 * t))
+        y = saw(f, n, sr) * 0.35 + highpass(noise(n, "pink", rng, seed), sr, 1400.0) * 0.55
+        y = bandpass(y, sr, 1800.0, 0.65)
+        y = bitcrush(y, bits=9.0, downsample=3)
+        return _finish(stereoize(y, sr, 0.6, seed), sr, 0.82)
+
+    if kind == "censor_bleep":
+        y = np.sin(TWO_PI * 1000.0 * t) * adsr(n, sr, 0.004, 0.01, 0.95, 0.01)
+        return _finish(stereoize(y, sr, 0.1, seed), sr, 0.82)
+
+    if kind == "airhorn":
+        # Classic viral multi-horn detuned brass blast!
+        chord = (392.0, 493.88, 587.33, 783.99)
+        y = np.zeros((n, 2), dtype=np.float64)
+        for i, f in enumerate(chord):
+            y += supersaw(f, n, sr, voices=5, detune_cents=26.0, stereo=True, seed=seed + i) * 0.32
+        env = adsr(n, sr, 0.008, 0.05, 0.88, min(0.18, dur * 0.25))
+        y = bandpass(drive(y * env[:, None], 2.4, "tanh"), sr, 1800.0, 0.45)
+        return _finish(_with_reverb(y, sr, "stadium", 0.28, seed), sr, 0.94)
+
+    if kind == "camera_flash":
+        snap = _noise_burst(sr, 0.018, 3400.0, 1.3, 0.004, "white", seed, 0.95)
+        y = np.zeros(n)
+        y[:min(len(snap), n)] += snap[:min(len(snap), n)]
+        # Iconic subtle capacitor recharge whine after flash.
+        whine_start = min(n, _n(0.05, sr))
+        if n - whine_start > 16:
+            ln_w = n - whine_start
+            wf = np.geomspace(2200.0, 6800.0, ln_w)
+            wenv = np.sin(np.linspace(0, math.pi, ln_w)) * 0.09
+            y[whine_start:] += np.sin(TWO_PI * np.cumsum(wf) / sr) * wenv
+        return _finish(stereoize(y, sr, 0.3, seed), sr, 0.9)
+
+    if kind == "keyboard_typing":
+        y = np.zeros((n, 2), dtype=np.float64)
+        cur = 0.01
+        i = 0
+        while cur < dur - 0.04:
+            k_dur = rng.uniform(0.014, 0.025)
+            ck = _noise_burst(sr, k_dur, rng.uniform(2200, 4200), 1.6, 0.004, "white", seed + i, rng.uniform(0.45, 0.85))
+            body = modal(rng.uniform(260, 420), 0.022, sr, modes=((1.0, 1.0, 0.012),), decay=0.01, noise=0.1, seed=seed + i) * 0.3
+            ln_k = max(len(ck), len(body))
+            key = np.zeros(ln_k)
+            key[:len(ck)] += ck
+            key[:len(body)] += body
+            place(y, pan(key, rng.uniform(-0.3, 0.3)), _n(cur, sr))
+            cur += rng.uniform(0.065, 0.14)
+            i += 1
+        return _finish(y, sr, 0.85)
+
+    if kind == "mouse_click":
+        y = np.zeros(n)
+        down = _noise_burst(sr, 0.008, 3600.0, 2.0, 0.002, "white", seed, 0.85)
+        up = _noise_burst(sr, 0.006, 4200.0, 2.2, 0.0018, "white", seed + 1, 0.55)
+        place(y, down, _n(0.0, sr))
+        place(y, up, _n(0.055, sr))
+        return _finish(stereoize(y, sr, 0.12, seed), sr, 0.88)
+
+    if kind == "discord_ping":
+        return chime(sr, seed, dur, notes=(587.33, 880.0, 1174.66), spacing=0.065,
+                     decay=0.35, shimmer=0.18, verb=0.22)
+
+    if kind == "level_up":
+        return chime(sr, seed, dur, notes=(523.25, 659.25, 783.99, 1046.5, 1318.5),
+                     spacing=0.065, decay=0.55, shimmer=0.35, verb=0.32)
+
+    if kind == "achievement":
+        return chime(sr, seed, dur, notes=(659.25, 830.61, 987.77, 1318.5),
+                     spacing=0.08, decay=0.75, shimmer=0.4, verb=0.38)
+
+    if kind == "correct_chime":
+        return chime(sr, seed, dur, notes=(659.25, 987.77), spacing=0.08,
+                     decay=0.45, shimmer=0.2, verb=0.24)
+
+    if kind == "wrong_buzzer":
+        y = saw(130.8, n, sr) * 0.5 + saw(138.6, n, sr) * 0.45 + square(98.0, n, sr) * 0.25
+        y = lowpass(drive(y, 1.8, "tanh"), sr, 1400.0)
+        y *= adsr(n, sr, 0.005, 0.04, 0.9, min(0.12, dur * 0.25))
+        return _finish(stereoize(y, sr, 0.25, seed), sr, 0.85)
+
+    if kind == "countdown_beep":
+        y = np.sin(TWO_PI * 1174.66 * t) + 0.25 * np.sin(TWO_PI * 2349.32 * t)
+        y *= adsr(n, sr, 0.003, 0.04, 0.5, min(0.08, dur * 0.4))
+        return _finish(stereoize(y, sr, 0.15, seed), sr, 0.82)
+
+    if kind == "drum_roll":
+        y = np.zeros((n, 2), dtype=np.float64)
+        cur = 0.0
+        idx = 0
+        while cur < dur - 0.03:
+            u = cur / max(dur, 0.1)
+            hit = snare(sr, 0.12, tone=195.0, noise_amount=0.82, decay=0.06,
+                        brightness=0.55 + 0.35 * u, snap=0.35, seed=seed + idx)
+            place(y, pan(hit * (0.25 + 0.75 * (u ** 1.4)), rng.uniform(-0.25, 0.25)), _n(cur, sr))
+            cur += max(0.032, 0.095 - 0.055 * u)
+            idx += 1
+        return _finish(_with_reverb(y, sr, "tight_room", 0.22, seed), sr, 0.78)
+
+    if kind == "riser_tension":
+        u = np.clip(t / max(dur, 1e-3), 0, 1)
+        f = np.geomspace(110.0, 1280.0, n)
+        y = supersaw(110.0, n, sr, voices=5, detune_cents=28.0, stereo=True, seed=seed) * 0.28
+        y += np.sin(TWO_PI * np.cumsum(f) / sr)[:, None] * 0.35
+        y += sweep_filter(_stereo_noise(n, sr, "white", seed + 5), sr, 300.0, 11000.0, "bandpass", 1.2) * 0.75
+        y *= (u ** 2.2)[:, None]
+        return _finish(_with_reverb(y, sr, "hall", 0.28, seed), sr, 0.92)
+
+    if kind == "shimmer_swell":
+        u = np.clip(t / max(dur, 1e-3), 0, 1)
+        env = np.sin(math.pi * u) ** 1.4
+        y = np.zeros((n, 2), dtype=np.float64)
+        for i, f in enumerate((261.63, 392.0, 523.25, 659.25)):
+            y += supersaw(f, n, sr, voices=5, detune_cents=16.0, stereo=True, seed=seed + i) * 0.25
+        y = lowpass(y * env[:, None], sr, 6000.0, 0.7)
+        y = reverb(y, sr, size="shimmer", mix=0.58, seed=seed)
+        return _finish(y, sr, 0.9)
+
+    if kind == "whoosh_swirl":
+        u = np.clip(t / max(dur, 1e-3), 0, 1)
+        env = np.sin(math.pi * u) ** 0.9
+        nz = noise(n, "pink", rng, seed)
+        body = sweep_filter(nz, sr, 240.0, 6200.0, "bandpass", 1.6, block=192) * env
+        body += 0.3 * highpass(noise(n, "white", make_rng(seed, "swirl-air"), seed + 3), sr, 4200.0) * env
+        pan_lfo = np.sin(TWO_PI * 2.2 * u) * 0.95
+        left = body * np.cos((pan_lfo + 1.0) * math.pi / 4.0)
+        right = body * np.sin((pan_lfo + 1.0) * math.pi / 4.0)
+        return _finish(_with_reverb(np.stack([left, right], axis=1), sr, "shimmer", 0.24, seed), sr, 0.88)
+
+    if kind == "heart_slowmo":
+        y = np.zeros(n)
+        for at, f0 in ((0.0, 74.0), (0.28, 62.0), (0.85, 66.0), (1.15, 52.0)):
+            if at < dur:
+                th = _sub_thump(sr, min(0.32, dur - at), f0, f0 * 0.52, 0.11, 0.9, 0.04)
+                place(y, th, _n(at, sr))
+        return _finish(lowpass(stereoize(y, sr, 0.35, seed), sr, 220.0), sr, 0.92)
+
+    if kind == "page_flip":
+        u = np.clip(t / max(dur, 1e-3), 0, 1)
+        env = np.sin(math.pi * u) ** 1.3
+        nz = noise(n, "white", rng, seed)
+        y = sweep_filter(nz, sr, 1200.0, 5800.0, "bandpass", 0.85, block=128) * env
+        return _finish(stereoize(y, sr, 0.45, seed), sr, 0.82)
+
+    if kind == "marker_write":
+        y = bandpass(noise(n, "pink", rng, seed), sr, 2600.0, 2.2)
+        mod = (0.35 + 0.65 * np.abs(np.sin(TWO_PI * 7.5 * t + rng.uniform(0, 3))))
+        return _finish(stereoize(y * mod, sr, 0.2, seed), sr, 0.72)
+
+    if kind == "notification_modern":
+        return chime(sr, seed, dur, notes=(783.99, 1174.66, 1567.98), spacing=0.055,
+                     decay=0.4, shimmer=0.22, verb=0.26)
+
+    return viral_sfx(sr, seed, dur, kind="vine_boom")
 
 
 # --------------------------------------------------------------------------------------
@@ -1803,6 +2110,57 @@ _alias("boom_deep", "deep_boom")
 _alias("explosion_large", "explosion_big")
 _alias("glass_break", "texture_glass_shatter")
 _alias("magic", "magic_cast")
+
+# --- viral social media / YouTube creator SFX ---
+_sfx("vine_boom", viral_sfx, ["viral", "impact", "boom"], kind="vine_boom", dur=1.2)
+_sfx("bass_boost_hit", viral_sfx, ["viral", "impact", "boom"], kind="bass_boost_hit", dur=0.95)
+_sfx("whoosh_hit", stinger, ["viral", "whoosh", "impact"], kind="whoosh_hit", dur=1.2)
+_sfx("whoosh_swirl", viral_sfx, ["viral", "whoosh"], kind="whoosh_swirl", dur=1.1)
+_sfx("bubble_pop", viral_sfx, ["viral", "ui", "pop"], kind="bubble_pop", dur=0.18)
+_sfx("pop_crisp", viral_sfx, ["viral", "ui", "pop"], kind="pop_crisp", dur=0.14)
+_sfx("cash_register", viral_sfx, ["viral", "foley", "chime"], kind="cash_register", dur=1.1)
+_sfx("subscribe_bell", viral_sfx, ["viral", "chime", "ui"], kind="subscribe_bell", dur=1.6)
+_sfx("record_scratch", viral_sfx, ["viral", "stinger"], kind="record_scratch", dur=0.65)
+_sfx("vhs_rewind", viral_sfx, ["viral", "stinger"], kind="vhs_rewind", dur=1.1)
+_sfx("censor_bleep", viral_sfx, ["viral", "ui"], kind="censor_bleep", dur=0.55)
+_sfx("airhorn", viral_sfx, ["viral", "stinger"], kind="airhorn", dur=0.95)
+_sfx("camera_flash", viral_sfx, ["viral", "foley"], kind="camera_flash", dur=0.7)
+_sfx("keyboard_typing", viral_sfx, ["viral", "foley"], kind="keyboard_typing", dur=1.4)
+_sfx("mouse_click", viral_sfx, ["viral", "ui", "foley"], kind="mouse_click", dur=0.14)
+_sfx("discord_ping", viral_sfx, ["viral", "ui", "chime"], kind="discord_ping", dur=0.8)
+_sfx("level_up", viral_sfx, ["viral", "chime"], kind="level_up", dur=1.5)
+_sfx("achievement", viral_sfx, ["viral", "chime"], kind="achievement", dur=1.7)
+_sfx("correct_chime", viral_sfx, ["viral", "ui", "chime"], kind="correct_chime", dur=0.85)
+_sfx("wrong_buzzer", viral_sfx, ["viral", "ui"], kind="wrong_buzzer", dur=0.55)
+_sfx("countdown_beep", viral_sfx, ["viral", "ui"], kind="countdown_beep", dur=0.22)
+_sfx("drum_roll", viral_sfx, ["viral", "stinger"], kind="drum_roll", dur=1.8)
+_sfx("riser_tension", viral_sfx, ["viral", "riser"], kind="riser_tension", dur=2.2)
+_sfx("shimmer_swell", viral_sfx, ["viral", "riser", "chime"], kind="shimmer_swell", dur=2.4)
+_sfx("heart_slowmo", viral_sfx, ["viral", "foley"], kind="heart_slowmo", dur=1.8)
+_sfx("page_flip", viral_sfx, ["viral", "foley"], kind="page_flip", dur=0.35)
+_sfx("marker_write", viral_sfx, ["viral", "foley"], kind="marker_write", dur=0.8)
+_sfx("notification_modern", viral_sfx, ["viral", "ui", "chime"], kind="notification_modern", dur=0.95)
+_alias("cha_ching", "cash_register")
+_alias("bleep", "censor_bleep")
+_alias("scratch", "record_scratch")
+_alias("rewind", "vhs_rewind")
+_alias("pop_bubble", "bubble_pop")
+_alias("typing", "keyboard_typing")
+_alias("correct", "correct_chime")
+_alias("wrong", "wrong_buzzer")
+_alias("buzzer", "wrong_buzzer")
+_alias("levelup", "level_up")
+
+# --- viral creator ambiences ---
+for _kind, _name in (
+    ("vinyl", "vinyl"),
+    ("lofi_room", "lofi_room"),
+    ("cyberpunk_rain", "cyberpunk_rain"),
+    ("coffee_shop", "coffee_shop"),
+    ("night_crickets", "night_crickets"),
+):
+    _sfx(f"ambience_{_name}", ambience, ["ambience", "viral"], kind=_kind, dur=8.0)
+    _alias(f"amb_{_name}", f"ambience_{_name}")
 
 
 # --------------------------------------------------------------------------------------

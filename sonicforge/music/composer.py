@@ -22,6 +22,7 @@ from .theory import (
     bars_for_duration,
     generate_arp,
     generate_bass,
+    generate_comping,
     generate_drums,
     generate_melody,
     generate_pads,
@@ -131,10 +132,24 @@ def _automation(role: str, total_beats: float, arc: Sequence[float]) -> list[tup
         start = bounds[i] * total_beats
         end = bounds[i + 1] * total_beats
         g = mult[i] * (0.55 + 0.45 * (arc[i] if i < len(arc) else 1.0))
-        points.append((start, g))
-        points.append((end, g))
-    # Gentle final fade for pads/keys; drums/lead end at the outro gain.
-    points.append((total_beats, 0.0))
+        prev_g = (
+            mult[i - 1] * (0.55 + 0.45 * (arc[i - 1] if i - 1 < len(arc) else 1.0))
+            if i > 0 else g
+        )
+        # Short ramp-in avoids harsh step pops between sections.
+        ramp = min(0.5, (end - start) * 0.15)
+        if i > 0 and ramp > 0:
+            points.append((start, prev_g))
+            points.append((start + ramp, g))
+        else:
+            points.append((start, g))
+        if i < 5:
+            points.append((max(start + ramp, end - 0.05), g))
+        else:
+            # Smooth outro taper rather than an instantaneous cliff drop.
+            fade_len = min(4.0, (end - start) * 0.5)
+            points.append((max(start, end - fade_len), g))
+            points.append((end, 0.0))
     return points
 
 
@@ -287,12 +302,23 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
                                      register=(72, 96), density=0.18, syncopation=0.1)
             events = [Note(e.start, e.dur * 1.5, e.midi, e.vel * 0.55) for e in events]
         elif role == "keys":
-            reg = tuple(spec.get("register", (55, 84)))
-            events = generate_melody(rng, chords, scale_name, root_pc, bars,
-                                      register=reg, density=0.35 + 0.3 * density_v,
-                                      syncopation=0.15)
+            reg = tuple(spec.get("register", (52, 74)))
+            comp_style = spec.get("comp_style")
+            if not comp_style:
+                if genre_key in ("lofi_hiphop", "hip_hop", "podcast_bed", "amapiano"):
+                    comp_style = "lofi"
+                elif genre_key in ("house", "chill_house", "uk_garage", "hyperpop"):
+                    comp_style = "house"
+                elif genre_key in ("brazilian_phonk", "reggae"):
+                    comp_style = "offbeat"
+                elif genre_key in ("future_bass", "jersey_club", "tech_review", "vlog", "anime_hype", "boss_battle"):
+                    comp_style = "bounce"
+                else:
+                    comp_style = "chords"
+            events = generate_comping(rng, chords, bars, style=comp_style,
+                                      register=reg, vel=0.5 + 0.14 * energy_v)
             events = humanize(events, bpm, rng, swing=profile.get("swing", 0.0) * 0.5,
-                              timing_ms=9.0, vel_jitter=0.07)
+                              timing_ms=8.0, vel_jitter=0.06)
         else:  # lead and any unknown role -> melody
             reg = tuple(spec.get("register", profile.get("melody_register", (60, 86))))
             events = generate_melody(rng, chords, scale_name, root_pc, bars,
@@ -313,32 +339,39 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
             automation=_automation(role, total_beats, arc),
         ))
 
-    # FX plan at section boundaries.
+    # FX plan aligned to actual section boundaries: main (0.25) and main_2 (0.625).
     total_sec = total_beats * 60.0 / bpm
     fx: list[dict] = []
-    electronic = genre_key in {"trap", "drill", "phonk", "house", "techno",
-                               "drum_and_bass", "synthwave", "cyberpunk", "hip_hop"}
-    cinematic = genre_key in {"cinematic_score", "epic_trailer", "fantasy",
-                              "classical", "horror", "meditation", "ambient"}
-    if genre_key in {"epic_trailer", "cinematic_score"}:
-        fx.append({"at": 0.0, "name": "braam", "gain": 0.35, "params": {"dur": 2.4}})
-    for boundary, name in ((0.25, "main"), (0.875, "main_2")):
+    electronic = genre_key in {
+        "trap", "drill", "phonk", "brazilian_phonk", "house", "chill_house",
+        "techno", "drum_and_bass", "synthwave", "dark_synth", "cyberpunk",
+        "hip_hop", "future_bass", "hyperpop", "jersey_club", "uk_garage",
+        "amapiano", "tech_review",
+    }
+    if genre_key in {"epic_trailer", "cinematic_score", "boss_battle"}:
+        fx.append({"at": 0.0, "name": "braam", "gain": 0.32, "params": {"dur": 2.4}})
+    for boundary, name in ((0.25, "main"), (0.625, "main_2")):
         at = boundary * total_sec
-        if electronic:
+        if electronic or genre_key in {"anime_hype", "motivational", "epic_trailer", "boss_battle"}:
             fx.append({"at": max(0.0, at - 1.4), "name": "riser",
-                       "gain": 0.3, "params": {"dur": 1.4}})
+                       "gain": 0.28, "params": {"dur": 1.4}})
         fx.append({"at": at, "name": "impact" if not electronic else "impact_soft",
-                   "gain": 0.25, "params": {"dur": 0.9}})
+                   "gain": 0.24, "params": {"dur": 0.9}})
     if electronic:
-        fx.append({"at": 0.625 * total_sec, "name": "sub_drop", "gain": 0.25,
+        fx.append({"at": 0.625 * total_sec, "name": "sub_drop", "gain": 0.22,
                    "params": {"dur": 1.6}})
-    if genre_key == "horror":
-        fx.append({"at": 0.0, "name": "sting", "gain": 0.25, "params": {"dur": 1.4}})
-    # Keep FX inside the requested duration (renderer trims anyway).
+    if genre_key in {"horror", "true_crime"}:
+        fx.append({"at": 0.0, "name": "sting", "gain": 0.24, "params": {"dur": 1.4}})
     fx = [e for e in fx if e["at"] < duration + 0.5]
 
     master = dict(profile.get("master", {}))
     master["reverb"] = reverb
+    master["brightness"] = bright_v
+    if profile.get("vinyl"):
+        master["vinyl"] = True
+    # Blend user/mood brightness into subtle tilt EQ.
+    base_eq_high = float(master.get("eq_high", 0.0))
+    master["eq_high"] = base_eq_high + (bright_v - base_bright) * 4.0
     master.setdefault("lufs", -14.0)
     master.setdefault("ceiling", 0.95)
     master.setdefault("sidechain", 0.0)
