@@ -309,21 +309,24 @@ def formant_voice(freq: float, dur: float, sr: int = SR_DEFAULT, *,
                   vibrato: float = 12.0,
                   amp_env: Sequence[float] = (0.12, 0.4, 0.6, 0.5),
                   seed: int = 0) -> np.ndarray:
-    """Vowel-like formant voice for choir/pad textures."""
+    """Warm vowel-like formant voice for lush, natural choir and pad textures."""
     if vowel not in _VOWELS:
         vowel = "a"
     n = samples(dur, sr)
     if n <= 0:
         return np.zeros(0, dtype=np.float32)
-    base = additive(freq, dur, sr, harmonics=32, rolloff=0.65,
+    # Warmer glottal rolloff (0.92 vs 0.65) removes digital buzz while preserving formant clarity.
+    base = additive(freq, dur, sr, harmonics=28, rolloff=0.92,
                     formants=_VOWELS[vowel], amp_env=amp_env,
-                    vibrato=vibrato, seed=seed)
+                    vibrato=vibrato, vibrato_rate=5.1, seed=seed)
+    base = lowpass(base, sr, min(sr * 0.42, 4600.0), 0.707)
     if breath > 0:
         rng = make_rng(seed, "breath")
         nz = noise(n, "pink", rng, seed)
-        nz = bandpass(nz, sr, 1800, 0.7)
-        base = base * (1 - breath) + nz * breath * 0.35
-    return normalize(base, 0.75)
+        nz = bandpass(nz, sr, 2400.0, 0.65)
+        nz = lowpass(nz, sr, 6800.0, 0.707)
+        base = base * (1.0 - breath * 0.75) + nz * breath * 0.28 * adsr(n, sr, *amp_env)
+    return normalize(base, 0.76)
 
 
 # --------------------------------------------------------------------------------------
@@ -515,8 +518,9 @@ def kick(sr: int = SR_DEFAULT, dur: float = 0.45, *, f0: float = 175.0, f1: floa
         k_len = min(n, samples(0.025, sr))
         body[:k_len] += 0.22 * click * np.sin(TWO_PI * 240.0 * t[:k_len]) * np.exp(-t[:k_len] / 0.007)
     if saturation > 0:
-        body = drive(body, 1.0 + saturation * 0.85, "tube", asym=0.12, oversample=2, sr=sr)
-    return normalize(body, 0.95)
+        body = drive(body, 1.0 + saturation * 0.65, "tube", asym=0.10, oversample=2, sr=sr)
+        body = highpass(body, sr, 28.0, 0.707)
+    return normalize(body, 0.94)
 
 
 def snare(sr: int = SR_DEFAULT, dur: float = 0.28, *, tone: float = 190.0,
@@ -541,7 +545,8 @@ def snare(sr: int = SR_DEFAULT, dur: float = 0.28, *, tone: float = 190.0,
         s = highpass(rng.standard_normal(s_len), sr, 3200)
         s *= np.exp(-np.arange(s_len) / max(s_len / 4.0, 1.0))
         y[:s_len] += s * snap * 0.65
-    y = drive(y, 1.35, "tube", asym=0.1, oversample=2, sr=sr)
+    y = drive(y, 1.25, "tube", asym=0.08, oversample=2, sr=sr)
+    y = highpass(y, sr, 110.0, 0.707)
     y *= adsr(n, sr, 0.0004, 0.01, 1.0, min(0.04, dur * 0.2))
     return normalize(y, 0.88)
 
@@ -625,12 +630,14 @@ def cymbal(sr: int = SR_DEFAULT, dur: float = 1.4, *, brightness: float = 0.7,
     t = np.arange(n, dtype=np.float64) / sr
     rng = make_rng(seed, "cymbal")
     y = np.zeros(n)
-    for r in (2.0, 3.0, 4.16, 5.43, 6.79, 8.21, 9.7, 11.3):
-        y += square(55.0 * r, n, sr, rng.uniform(0, 1)) / math.sqrt(r)
-    y += rng.standard_normal(n) * 0.7
-    y = highpass(y, sr, 3500 - 1000 * brightness, 0.7)
-    y *= np.exp(-t / max(dur * 0.35, 0.01))
-    y = drive(y, 0.6, "tanh")
+    # Inharmonic metallic partial shimmer (higher base avoids low square buzz).
+    for r in (3.1, 4.37, 5.71, 7.19, 8.83, 10.7, 12.9, 15.4):
+        y += square(180.0 * r * rng.uniform(0.985, 1.015), n, sr, rng.uniform(0, 1)) / math.sqrt(r)
+    y = bandpass(y, sr, 6200.0 + 1800.0 * brightness, 0.7) * 0.52
+    y += highpass(rng.standard_normal(n), sr, 4200.0 - 1000.0 * brightness, 0.7) * 0.78
+    y = lowpass(y, sr, min(sr * 0.44, 15500.0), 0.707)
+    y *= np.exp(-t / max(dur * 0.36, 0.01))
+    y = drive(y, 0.5, "tanh")
     y *= adsr(n, sr, 0.0005, 0.02, 1.0, min(0.08, dur * 0.3))
     return normalize(y, 0.65)
 
@@ -676,9 +683,10 @@ def kick808(sr: int = SR_DEFAULT, dur: float = 0.8, *, f0: float = 95.0, f1: flo
     ph = np.cumsum(f) / sr
     # Fundamental + subtle 2nd harmonic warmth so tiny speakers still translate the bassline.
     y = (np.sin(TWO_PI * ph) + 0.14 * np.sin(TWO_PI * ph * 2.0)) * np.exp(-t / max(decay, 1e-3))
-    y = drive(y, 1.0 + drive_amount * 0.9, "tube", asym=0.16, oversample=2, sr=sr)
-    y = lowpass(y, sr, 420.0, 0.7)
-    return normalize(y * adsr(n, sr, 0.001, 0.01, 1.0, min(0.06, dur * 0.2)), 0.95)
+    y = drive(y, 1.0 + drive_amount * 0.75, "tube", asym=0.14, oversample=2, sr=sr)
+    y = highpass(y, sr, 26.0, 0.707)
+    y = lowpass(y, sr, 460.0, 0.707)
+    return normalize(y * adsr(n, sr, 0.001, 0.01, 1.0, min(0.06, dur * 0.2)), 0.94)
 
 
 # Aliases kept short for call sites.

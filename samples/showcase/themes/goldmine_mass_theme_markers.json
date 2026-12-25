@@ -2,9 +2,6 @@
   "title": "Goldmine Mass Action Theme (Original Tribute) in D Phrygian Dominant",
   "bpm": 90.0,
   "duration": 92.0,
-  "bars": 34,
-  "genre": "mass_action",
-  "mood": "epic",
   "markers": [
     {
       "time": 0.0,
@@ -280,6 +277,50 @@
       "time": 88.0,
       "type": "bar",
       "label": "bar_34"
+    }
+  ],
+  "sections": [
+    {
+      "name": "forge_intro",
+      "start_beat": 0.0,
+      "end_beat": 16.0,
+      "energy": 0.35
+    },
+    {
+      "name": "underworld_rise",
+      "start_beat": 16.0,
+      "end_beat": 40.0,
+      "energy": 0.72
+    },
+    {
+      "name": "mass_drop_1",
+      "start_beat": 40.0,
+      "end_beat": 72.0,
+      "energy": 1.0
+    },
+    {
+      "name": "mythic_break",
+      "start_beat": 72.0,
+      "end_beat": 92.0,
+      "energy": 0.45
+    },
+    {
+      "name": "war_drum_build",
+      "start_beat": 92.0,
+      "end_beat": 100.0,
+      "energy": 0.88
+    },
+    {
+      "name": "mass_drop_2",
+      "start_beat": 100.0,
+      "end_beat": 128.0,
+      "energy": 1.0
+    },
+    {
+      "name": "sovereign_end",
+      "start_beat": 128.0,
+      "end_beat": 136.0,
+      "energy": 0.85
     }
   ]
 }

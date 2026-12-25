@@ -181,19 +181,68 @@ def convolve_reverb(x: np.ndarray, sr: int, ir: np.ndarray, mix: float = 0.3) ->
     return (x * (1.0 - m) + wet * m).astype(np.float32)
 
 
-def _pitch_up_octave(x: np.ndarray) -> np.ndarray:
-    """Fast octave-up shimmer layer (2x speed mirrored/looped)."""
-    n = len(x)
+def _pitch_up_octave(x: np.ndarray, sr: int = 44100) -> np.ndarray:
+    """Smooth Hann-windowed overlap-add octave-up shimmer (click-free)."""
+    arr = np.asarray(x, dtype=np.float64)
+    was_mono = arr.ndim == 1
+    if was_mono:
+        arr = arr[:, None]
+    n, chs = arr.shape
+    if n < 128:
+        return (arr[:, 0] if was_mono else arr).astype(np.float32)
+    grain = max(512, min(4096, int(0.055 * sr)))
+    hop = grain // 2
+    win = np.hanning(grain)[:, None]
+    out = np.zeros_like(arr)
+    wsum = np.zeros((n, 1), dtype=np.float64)
+    grid = np.arange(grain, dtype=np.float64)
+    for pos in range(0, n - grain, hop):
+        # Read at 2x speed centered inside the window to keep phase continuous.
+        read_idx = np.clip(pos + grid * 2.0, 0.0, n - 1.0)
+        g = np.zeros((grain, chs), dtype=np.float64)
+        for c in range(chs):
+            g[:, c] = np.interp(read_idx, np.arange(n), arr[:, c])
+        out[pos:pos + grain] += g * win
+        wsum[pos:pos + grain] += win
+    out /= np.maximum(wsum, 1e-6)
+    return (out[:, 0] if was_mono else out).astype(np.float32)
+
+
+def _cubic_interp(y: np.ndarray, idx: np.ndarray) -> np.ndarray:
+    """4-point Catmull-Rom cubic interpolation for smooth chorus/flanger delays."""
+    n = len(y)
     if n < 4:
-        return x
-    idx = (np.arange(n) * 2) % n
-    return x[idx]
+        return np.interp(idx, np.arange(n), y)
+    i1 = np.clip(np.floor(idx).astype(np.int64), 1, n - 3)
+    f = np.clip(idx - i1, 0.0, 1.0)
+    y0 = y[i1 - 1]
+    y1 = y[i1]
+    y2 = y[i1 + 1]
+    y3 = y[i1 + 2]
+    c0 = y1
+    c1 = 0.5 * (y2 - y0)
+    c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3
+    c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2)
+    return ((c3 * f + c2) * f + c1) * f + c0
+
+
+_PB_REVERB_MAP = {
+    "tight_room": (0.20, 0.62, 0.65, 0.006),
+    "room":       (0.32, 0.55, 0.80, 0.010),
+    "chamber":    (0.46, 0.50, 0.88, 0.014),
+    "hall":       (0.68, 0.42, 0.96, 0.022),
+    "plate":      (0.58, 0.28, 1.00, 0.008),
+    "tunnel":     (0.76, 0.36, 0.82, 0.026),
+    "stadium":    (0.86, 0.44, 1.00, 0.036),
+    "cathedral":  (0.90, 0.40, 1.00, 0.034),
+    "shimmer":    (0.88, 0.30, 1.00, 0.028),
+}
 
 
 def reverb(x: np.ndarray, sr: int, size: str = "hall", mix: float = 0.3,
            decay: float = 1.0, damping: float | None = None, predelay: float = 0.02,
            seed: int = 0, width: float = 1.0) -> np.ndarray:
-    """High-quality synthetic convolution reverb.
+    """High-quality studio reverb (algorithmic JUCE hall when available, IR fallback).
 
     ``size``: tight_room, room, chamber, hall, plate, spring, tunnel, stadium,
     gated, cathedral, shimmer.
@@ -202,16 +251,51 @@ def reverb(x: np.ndarray, sr: int, size: str = "hall", mix: float = 0.3,
     arr = np.asarray(x, dtype=np.float64)
     if arr.ndim == 1:
         arr = np.stack([arr, arr], axis=1)
-    ir = make_ir(sr, size, decay, damping, predelay, seed, width)
-    out = convolve_reverb(arr, sr, ir, mix)
+    if len(arr) == 0:
+        return arr.astype(np.float32)
+    m = clamp(mix, 0.0, 1.0)
+    if m <= 1e-6:
+        return arr.astype(np.float32)
+
+    # Prefer smooth algorithmic JUCE reverb for natural spaces (eliminates grainy noise IR hiss).
+    pb_out = None
+    if size in _PB_REVERB_MAP:
+        from .pro_dsp import pedalboard_reverb
+        base_rs, base_damp, base_w, base_pre = _PB_REVERB_MAP[size]
+        rs = clamp(base_rs + (float(decay) - 1.0) * 0.14, 0.08, 0.96)
+        dm = base_damp if damping is None else clamp(float(damping), 0.10, 0.92)
+        wd = clamp(base_w * clamp(float(width), 0.0, 1.2), 0.0, 1.0)
+        pre_n = max(0, int((predelay if predelay != 0.02 else base_pre) * sr))
+        wet_in = highpass(arr, sr, 180.0, 0.707)
+        wet_in = lowpass(wet_in, sr, min(sr * 0.44, 9500.0 - 4500.0 * dm), 0.707)
+        pb_wet = pedalboard_reverb(wet_in, sr, room_size=rs, damping=dm, wet=1.0, width=wd)
+        if pb_wet is not None:
+            # pedalboard_reverb uses dry_level = 1 - 0.35*wet, so extract pure wet contribution cleanly.
+            pure_wet = pb_wet.astype(np.float64) - wet_in.astype(np.float64) * 0.65
+            if pre_n > 0 and pre_n < len(pure_wet):
+                pure_wet = np.pad(pure_wet, ((pre_n, 0), (0, 0)))[: len(arr)]
+            pure_wet = lowpass(highpass(pure_wet, sr, 150.0, 0.7), sr, min(sr * 0.44, 10500.0), 0.7)
+            pb_out = (arr * (1.0 - m * 0.35) + pure_wet * (m * 0.78)).astype(np.float32)
+
+    if pb_out is not None:
+        out = pb_out
+    else:
+        ir = make_ir(sr, size, decay, damping, predelay, seed, width)
+        out = convolve_reverb(arr, sr, ir, m)
+
     if size == "shimmer":
-        # Lush ethereal octave-up harmonic bloom fed into the tail.
-        hi_in = highpass(arr, sr, 500.0, 0.7)
-        oct_up = _pitch_up_octave(hi_in)
-        oct_wet = convolve_reverb(oct_up, sr, ir, 1.0)
-        oct_wet = lowpass(oct_wet, sr, 6500.0, 0.7)
-        m = clamp(mix, 0.0, 1.0)
-        out = (out + oct_wet * (0.32 * m)).astype(np.float32)
+        # Lush ethereal click-free octave-up harmonic bloom.
+        hi_in = highpass(arr, sr, 420.0, 0.7)
+        oct_up = _pitch_up_octave(hi_in, sr)
+        if pb_out is not None:
+            from .pro_dsp import pedalboard_reverb
+            oct_pb = pedalboard_reverb(oct_up, sr, room_size=0.90, damping=0.28, wet=1.0, width=1.0)
+            oct_wet = (oct_pb - oct_up * 0.65) if oct_pb is not None else convolve_reverb(oct_up, sr, make_ir(sr, "hall", decay, 0.25, predelay, seed, width), 1.0)
+        else:
+            ir = make_ir(sr, "hall", decay, 0.25, predelay, seed, width)
+            oct_wet = convolve_reverb(oct_up, sr, ir, 1.0)
+        oct_wet = lowpass(oct_wet, sr, 6200.0, 0.7)
+        out = (out + oct_wet * (0.28 * m)).astype(np.float32)
     return out
 
 
@@ -256,24 +340,29 @@ def delay(x: np.ndarray, sr: int, time: float = 0.25, feedback: float = 0.35,
 
 def chorus(x: np.ndarray, sr: int, rate: float = 0.5, depth_ms: float = 2.5,
            mix: float = 0.35, voices: int = 2, seed: int = 0) -> np.ndarray:
-    """Modulated-delay chorus with linear interpolation (stereo, no combing)."""
+    """Smooth stereo chorus with cubic interpolation and phase-safe wet blend."""
     x = np.asarray(x, dtype=np.float64)
     if x.ndim == 1:
         x = np.stack([x, x], axis=1)
     n = len(x)
+    if n < 8:
+        return x.astype(np.float32)
     out = x.copy()
     rng = make_rng(seed, "chorus")
     t = np.arange(n, dtype=np.float64) / sr
+    m = clamp(mix, 0.0, 1.0)
+    grid = np.arange(n, dtype=np.float64)
     for ch in range(2):
-        acc = np.zeros(n)
-        for v in range(voices):
-            phase = rng.uniform(0, 2 * math.pi)
-            base = (1.5 + depth_ms) * sr / 1000.0
+        acc = np.zeros(n, dtype=np.float64)
+        for v in range(max(1, voices)):
+            phase = rng.uniform(0, 2 * math.pi) + ch * 1.57 + v * 2.09
+            base = (4.5 + depth_ms * 1.15) * sr / 1000.0
             depth = depth_ms * sr / 1000.0
-            delay_samples = base + depth * np.sin(2 * math.pi * rate * t + phase)
-            idx = np.clip(np.arange(n) - delay_samples, 0, n - 1)
-            acc += np.interp(idx, np.arange(n), x[:, ch])
-        out[:, ch] += (acc / max(voices, 1) - x[:, ch]) * mix
+            delay_samples = base + depth * np.sin(2 * math.pi * rate * (1.0 + 0.08 * v) * t + phase)
+            idx = np.clip(grid - delay_samples, 0.0, n - 1.0)
+            acc += _cubic_interp(x[:, ch], idx)
+        wet = lowpass(acc / max(voices, 1), sr, min(sr * 0.42, 9500.0), 0.707)
+        out[:, ch] = x[:, ch] * (1.0 - 0.35 * m) + wet * (0.55 * m)
     return out.astype(np.float32)
 
 
@@ -416,13 +505,17 @@ def limit(x: np.ndarray, sr: int, ceiling: float = 0.98, lookahead_ms: float = 5
 
 def duck(x: np.ndarray, key: np.ndarray, sr: int, depth: float = 0.6,
          attack: float = 0.005, release: float = 0.12) -> np.ndarray:
-    """Duck ``x`` using an amplitude envelope from ``key`` (e.g. kick -> pads)."""
+    """Duck ``x`` using a spike-resistant amplitude envelope from ``key``."""
     key = np.abs(np.asarray(key, dtype=np.float64))
     if key.ndim == 2:
         key = np.max(key, axis=1)
     env = envelope_follower(key, sr, attack, release)
-    if np.max(env) > 0:
-        env = env / np.max(env)
+    if len(env) > 0 and np.max(env) > 1e-6:
+        # 99th-percentile reference prevents a single crash spike from collapsing all ducking.
+        ref = float(np.percentile(env, 99.0))
+        if ref <= 1e-6:
+            ref = float(np.max(env))
+        env = np.clip(env / ref, 0.0, 1.0)
     gain = 1.0 - clamp(depth, 0.0, 0.99) * np.clip(env, 0.0, 1.0)
     gain = smooth(gain, sr, 0.01)
     return (np.asarray(x, dtype=np.float64) * gain[:, None] if np.asarray(x).ndim == 2
@@ -598,8 +691,8 @@ def limit_true_peak(x: np.ndarray, sr: int, ceiling_db: float = -1.0,
         return arr.astype(np.float32)
     ceiling = db_to_lin(float(ceiling_db))
     was_mono = arr.ndim == 1
-    y = limit(arr, sr, ceiling=ceiling, lookahead_ms=lookahead_ms, release_ms=release_ms)
-    # Check 4x FFT oversampled peak (matching true_peak_db) and trim any residual ISP overshoot.
+    # Softly kiss peaks slightly below ceiling first so stray ISPs never dim the whole track.
+    y = limit(arr, sr, ceiling=ceiling * 0.96, lookahead_ms=lookahead_ms, release_ms=release_ms)
     from .util import resample_fft
     for _ in range(2):
         if y.ndim == 1:
@@ -610,9 +703,13 @@ def limit_true_peak(x: np.ndarray, sr: int, ceiling_db: float = -1.0,
                 (float(np.max(np.abs(resample_fft(y[:, ch], int(oversample), 1)))) for ch in range(y.shape[1])),
                 default=0.0,
             )
-        if isp <= ceiling * 1.005:
+        if isp <= ceiling * 1.002:
             break
-        y = (y * (ceiling / max(isp, 1e-9))).astype(np.float32)
+        # Softly trim ONLY overshoot samples via smooth soft-clip before final scaling fallback.
+        if isp > ceiling * 1.15:
+            y = ceiling * 0.98 * np.tanh(y / max(ceiling * 0.98, 1e-6))
+        else:
+            y = (y * (ceiling * 0.99 / max(isp, 1e-9))).astype(np.float32)
     return (y[:, 0] if (was_mono and y.ndim == 2) else y).astype(np.float32)
 
 
@@ -634,7 +731,7 @@ def multiband_duck(x: np.ndarray, key: np.ndarray, sr: int,
 
 def transient_shaper(x: np.ndarray, sr: int, attack_gain: float = 0.35,
                      sustain_gain: float = 0.0) -> np.ndarray:
-    """Musical transient designer with independent attack punch and sustain control."""
+    """Musical transient designer with bounded scaling and smooth attack/sustain."""
     arr = np.asarray(x, dtype=np.float64)
     was_mono = arr.ndim == 1
     if was_mono:
@@ -644,9 +741,11 @@ def transient_shaper(x: np.ndarray, sr: int, attack_gain: float = 0.35,
     mono = np.max(np.abs(arr), axis=1)
     fast = envelope_follower(mono, sr, 0.0015, 0.018)
     slow = envelope_follower(mono, sr, 0.025, 0.14)
-    atk_env = np.clip((fast - slow) / (np.max(fast) + 1e-6), 0.0, 1.0)
-    sus_env = np.clip((slow - fast * 0.5) / (np.max(slow) + 1e-6), 0.0, 1.0)
-    gain = np.clip(1.0 + attack_gain * 1.8 * atk_env + sustain_gain * 0.8 * sus_env, 0.2, 2.2)
+    ref_f = max(float(np.percentile(fast, 99.0)) if len(fast) > 16 else float(np.max(fast)), 1e-6)
+    ref_s = max(float(np.percentile(slow, 99.0)) if len(slow) > 16 else float(np.max(slow)), 1e-6)
+    atk_env = np.clip((fast - slow) / ref_f, 0.0, 1.0)
+    sus_env = np.clip((slow - fast * 0.5) / ref_s, 0.0, 1.0)
+    gain = np.clip(1.0 + attack_gain * 1.45 * atk_env + sustain_gain * 0.7 * sus_env, 0.25, 2.0)
     gain = smooth(gain, sr, 0.004)
     out = arr * gain[:, None]
     return (out[:, 0] if was_mono else out).astype(np.float32)

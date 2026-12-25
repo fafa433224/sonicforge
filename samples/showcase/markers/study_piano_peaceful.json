@@ -1,10 +1,6 @@
 {
-  "title": "Peaceful Study Piano Cue in D Lydian",
-  "bpm": 69.781,
-  "duration": 14.0,
-  "bars": 5,
-  "genre": "study_piano",
-  "mood": "peaceful",
+  "bpm": 64.56258980579959,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,54 +13,49 @@
       "label": "bar_1"
     },
     {
-      "time": 2.1496,
+      "time": 1.394,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 3.4393,
-      "type": "bar",
-      "label": "bar_2"
-    },
-    {
-      "time": 4.2991,
+      "time": 2.788,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 4.2991,
+      "time": 2.788,
       "type": "fx",
       "label": "impact"
     },
     {
-      "time": 6.8786,
+      "time": 3.7173,
       "type": "bar",
-      "label": "bar_3"
+      "label": "bar_2"
     },
     {
-      "time": 8.5983,
+      "time": 5.576,
       "type": "section",
       "label": "break"
     },
     {
-      "time": 10.3179,
-      "type": "bar",
-      "label": "bar_4"
-    },
-    {
-      "time": 10.7479,
+      "time": 6.97,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 10.7479,
+      "time": 6.97,
       "type": "fx",
       "label": "impact"
     },
     {
-      "time": 13.7573,
+      "time": 7.4346,
       "type": "bar",
-      "label": "bar_5"
+      "label": "bar_3"
+    },
+    {
+      "time": 9.758,
+      "type": "section",
+      "label": "outro"
     }
   ]
 }

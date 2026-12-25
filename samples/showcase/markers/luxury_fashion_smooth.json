@@ -1,10 +1,6 @@
 {
-  "title": "Smooth Luxury Fashion Cue in D Dorian",
-  "bpm": 121.427,
-  "duration": 14.0,
-  "bars": 8,
-  "genre": "luxury_fashion",
-  "mood": "smooth",
+  "bpm": 123.38294776257565,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,89 +13,74 @@
       "label": "bar_1"
     },
     {
-      "time": 1.9765,
+      "time": 1.4589,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 1.9765,
+      "time": 1.5177,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
+      "time": 1.9452,
       "type": "bar",
       "label": "bar_2"
     },
     {
-      "time": 2.553,
-      "type": "fx",
-      "label": "riser"
-    },
-    {
-      "time": 3.953,
+      "time": 2.9177,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 3.953,
+      "time": 2.9177,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 3.953,
+      "time": 3.8903,
       "type": "bar",
       "label": "bar_3"
     },
     {
-      "time": 5.9295,
-      "type": "bar",
-      "label": "bar_4"
-    },
-    {
-      "time": 7.906,
+      "time": 5.8355,
       "type": "section",
       "label": "break"
     },
     {
-      "time": 7.906,
+      "time": 5.8355,
       "type": "bar",
-      "label": "bar_5"
+      "label": "bar_4"
     },
     {
-      "time": 8.4825,
+      "time": 5.8944,
       "type": "fx",
       "label": "riser"
     },
     {
-      "time": 9.8825,
+      "time": 7.2944,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 9.8825,
+      "time": 7.2944,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 9.8825,
+      "time": 7.2944,
       "type": "fx",
       "label": "sub_drop"
     },
     {
-      "time": 9.8825,
+      "time": 7.7807,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 9.7258,
       "type": "bar",
       "label": "bar_6"
-    },
-    {
-      "time": 11.859,
-      "type": "bar",
-      "label": "bar_7"
-    },
-    {
-      "time": 13.8355,
-      "type": "section",
-      "label": "outro"
-    },
-    {
-      "time": 13.8355,
-      "type": "bar",
-      "label": "bar_8"
     }
   ]
 }

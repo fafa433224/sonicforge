@@ -1,10 +1,6 @@
 {
-  "title": "Powerful Fitness Hype Cue in G Minor",
-  "bpm": 144.023,
-  "duration": 14.0,
-  "bars": 9,
-  "genre": "fitness_hype",
-  "mood": "powerful",
+  "bpm": 139.93408150260143,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,94 +13,79 @@
       "label": "bar_1"
     },
     {
-      "time": 1.6664,
-      "type": "bar",
-      "label": "bar_2"
+      "time": 1.1726,
+      "type": "fx",
+      "label": "riser"
     },
     {
-      "time": 1.8747,
+      "time": 1.2863,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 2.3494,
-      "type": "fx",
-      "label": "riser"
-    },
-    {
-      "time": 3.3328,
+      "time": 1.7151,
       "type": "bar",
-      "label": "bar_3"
+      "label": "bar_2"
     },
     {
-      "time": 3.7494,
+      "time": 2.5726,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 3.7494,
+      "time": 2.5726,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 4.9992,
+      "time": 3.4302,
       "type": "bar",
-      "label": "bar_4"
+      "label": "bar_3"
     },
     {
-      "time": 6.6656,
-      "type": "bar",
-      "label": "bar_5"
-    },
-    {
-      "time": 7.4988,
-      "type": "section",
-      "label": "break"
-    },
-    {
-      "time": 7.9735,
+      "time": 5.0316,
       "type": "fx",
       "label": "riser"
     },
     {
-      "time": 8.332,
-      "type": "bar",
-      "label": "bar_6"
+      "time": 5.1453,
+      "type": "section",
+      "label": "break"
     },
     {
-      "time": 9.3735,
+      "time": 5.1453,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 6.4316,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 9.3735,
+      "time": 6.4316,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 9.3735,
+      "time": 6.4316,
       "type": "fx",
       "label": "sub_drop"
     },
     {
-      "time": 9.9984,
+      "time": 6.8604,
       "type": "bar",
-      "label": "bar_7"
+      "label": "bar_5"
     },
     {
-      "time": 11.6648,
+      "time": 8.5755,
       "type": "bar",
-      "label": "bar_8"
+      "label": "bar_6"
     },
     {
-      "time": 13.1229,
+      "time": 9.0042,
       "type": "section",
       "label": "outro"
-    },
-    {
-      "time": 13.3312,
-      "type": "bar",
-      "label": "bar_9"
     }
   ]
 }

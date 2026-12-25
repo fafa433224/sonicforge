@@ -1,10 +1,6 @@
 {
-  "title": "Epic Mass Action Cue in D Phrygian Dominant",
-  "bpm": 95.061,
+  "bpm": 101.87811572892633,
   "duration": 16.0,
-  "bars": 7,
-  "genre": "mass_action",
-  "mood": "epic",
   "markers": [
     {
       "time": 0.0,
@@ -22,82 +18,82 @@
       "label": "bar_1"
     },
     {
-      "time": 2.2091,
+      "time": 2.0613,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 2.5247,
+      "time": 2.3558,
       "type": "bar",
       "label": "bar_2"
     },
     {
-      "time": 3.0182,
+      "time": 2.7226,
       "type": "fx",
       "label": "riser_tension"
     },
     {
-      "time": 4.4182,
+      "time": 4.1226,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 4.4182,
+      "time": 4.1226,
       "type": "fx",
       "label": "impact_deep"
     },
     {
-      "time": 5.0494,
+      "time": 4.7115,
       "type": "bar",
       "label": "bar_3"
     },
     {
-      "time": 7.5741,
+      "time": 7.0673,
       "type": "bar",
       "label": "bar_4"
     },
     {
-      "time": 8.8365,
+      "time": 8.2451,
       "type": "section",
       "label": "break"
     },
     {
-      "time": 9.6456,
+      "time": 8.9064,
       "type": "fx",
       "label": "riser_tension"
     },
     {
-      "time": 10.0988,
+      "time": 9.423,
       "type": "bar",
       "label": "bar_5"
     },
     {
-      "time": 11.0456,
+      "time": 10.3064,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 11.0456,
+      "time": 10.3064,
       "type": "fx",
       "label": "impact_deep"
     },
     {
-      "time": 11.0456,
+      "time": 10.3064,
       "type": "fx",
       "label": "sub_drop"
     },
     {
-      "time": 12.6235,
+      "time": 11.7788,
       "type": "bar",
       "label": "bar_6"
     },
     {
-      "time": 15.1482,
+      "time": 14.1345,
       "type": "bar",
       "label": "bar_7"
     },
     {
-      "time": 15.4638,
+      "time": 14.429,
       "type": "section",
       "label": "outro"
     }

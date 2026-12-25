@@ -1,10 +1,6 @@
 {
-  "title": "Retro Synthwave Drive Cue in G Dorian",
-  "bpm": 118.117,
-  "duration": 14.0,
-  "bars": 7,
-  "genre": "synthwave_drive",
-  "mood": "retro",
+  "bpm": 114.1748063933988,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,82 +13,72 @@
       "label": "bar_1"
     },
     {
-      "time": 1.7779,
+      "time": 1.2275,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
+      "time": 1.3138,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 2.0319,
+      "time": 2.102,
       "type": "bar",
       "label": "bar_2"
     },
     {
-      "time": 2.1558,
-      "type": "fx",
-      "label": "riser"
-    },
-    {
-      "time": 3.5558,
+      "time": 2.6275,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 3.5558,
+      "time": 2.6275,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 4.0638,
+      "time": 4.2041,
       "type": "bar",
       "label": "bar_3"
     },
     {
-      "time": 6.0957,
-      "type": "bar",
-      "label": "bar_4"
-    },
-    {
-      "time": 7.1116,
-      "type": "section",
-      "label": "break"
-    },
-    {
-      "time": 7.4895,
+      "time": 5.1689,
       "type": "fx",
       "label": "riser"
     },
     {
-      "time": 8.1275,
-      "type": "bar",
-      "label": "bar_5"
+      "time": 5.2551,
+      "type": "section",
+      "label": "break"
     },
     {
-      "time": 8.8895,
+      "time": 6.3061,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 6.5689,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 8.8895,
+      "time": 6.5689,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 8.8895,
+      "time": 6.5689,
       "type": "fx",
       "label": "sub_drop"
     },
     {
-      "time": 10.1594,
+      "time": 8.4082,
       "type": "bar",
-      "label": "bar_6"
+      "label": "bar_5"
     },
     {
-      "time": 12.1913,
-      "type": "bar",
-      "label": "bar_7"
-    },
-    {
-      "time": 12.4453,
+      "time": 9.1964,
       "type": "section",
       "label": "outro"
     }

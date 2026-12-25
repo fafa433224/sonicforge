@@ -1,10 +1,6 @@
 {
-  "title": "Driving Meme Phonk Cue in C Minor",
-  "bpm": 155.363,
-  "duration": 14.0,
-  "bars": 10,
-  "genre": "meme_phonk",
-  "mood": "driving",
+  "bpm": 143.49004621566962,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,99 +13,79 @@
       "label": "bar_1"
     },
     {
-      "time": 1.5448,
-      "type": "bar",
-      "label": "bar_2"
+      "time": 1.1089,
+      "type": "fx",
+      "label": "riser"
     },
     {
-      "time": 1.931,
+      "time": 1.2544,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 2.4619,
-      "type": "fx",
-      "label": "riser"
-    },
-    {
-      "time": 3.0895,
+      "time": 1.6726,
       "type": "bar",
-      "label": "bar_3"
+      "label": "bar_2"
     },
     {
-      "time": 3.8619,
+      "time": 2.5089,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 3.8619,
+      "time": 2.5089,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 4.6343,
+      "time": 3.3452,
       "type": "bar",
-      "label": "bar_4"
+      "label": "bar_3"
     },
     {
-      "time": 6.1791,
-      "type": "bar",
-      "label": "bar_5"
-    },
-    {
-      "time": 7.7238,
-      "type": "section",
-      "label": "break"
-    },
-    {
-      "time": 7.7238,
-      "type": "bar",
-      "label": "bar_6"
-    },
-    {
-      "time": 8.2548,
+      "time": 4.8722,
       "type": "fx",
       "label": "riser"
     },
     {
-      "time": 9.2686,
-      "type": "bar",
-      "label": "bar_7"
+      "time": 5.0178,
+      "type": "section",
+      "label": "break"
     },
     {
-      "time": 9.6548,
+      "time": 5.0178,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 6.2722,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 9.6548,
+      "time": 6.2722,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 9.6548,
+      "time": 6.2722,
       "type": "fx",
       "label": "sub_drop"
     },
     {
-      "time": 10.8134,
+      "time": 6.6904,
       "type": "bar",
-      "label": "bar_8"
+      "label": "bar_5"
     },
     {
-      "time": 12.3581,
+      "time": 8.3629,
       "type": "bar",
-      "label": "bar_9"
+      "label": "bar_6"
     },
     {
-      "time": 13.5167,
+      "time": 8.7811,
       "type": "section",
       "label": "outro"
-    },
-    {
-      "time": 13.9029,
-      "type": "bar",
-      "label": "bar_10"
     }
   ]
 }

@@ -1,10 +1,6 @@
 {
-  "title": "Aggressive Phonk Cue in G Phrygian",
-  "bpm": 160.439,
-  "duration": 14.0,
-  "bars": 10,
-  "genre": "phonk",
-  "mood": "aggressive",
+  "bpm": 160.62246413320977,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,99 +13,84 @@
       "label": "bar_1"
     },
     {
-      "time": 1.4959,
-      "type": "bar",
-      "label": "bar_2"
+      "time": 1.2148,
+      "type": "fx",
+      "label": "riser"
     },
     {
-      "time": 1.8699,
+      "time": 1.3074,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 2.3397,
-      "type": "fx",
-      "label": "riser"
-    },
-    {
-      "time": 2.9918,
+      "time": 1.4942,
       "type": "bar",
-      "label": "bar_3"
+      "label": "bar_2"
     },
     {
-      "time": 3.7397,
+      "time": 2.6148,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 3.7397,
+      "time": 2.6148,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 4.4877,
+      "time": 2.9884,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 4.4826,
       "type": "bar",
       "label": "bar_4"
     },
     {
-      "time": 5.9836,
-      "type": "bar",
-      "label": "bar_5"
-    },
-    {
-      "time": 7.4795,
-      "type": "section",
-      "label": "break"
-    },
-    {
-      "time": 7.4795,
-      "type": "bar",
-      "label": "bar_6"
-    },
-    {
-      "time": 7.9494,
+      "time": 5.1371,
       "type": "fx",
       "label": "riser"
     },
     {
-      "time": 8.9754,
-      "type": "bar",
-      "label": "bar_7"
+      "time": 5.2297,
+      "type": "section",
+      "label": "break"
     },
     {
-      "time": 9.3494,
+      "time": 5.9767,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 6.5371,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 9.3494,
+      "time": 6.5371,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 9.3494,
+      "time": 6.5371,
       "type": "fx",
       "label": "sub_drop"
     },
     {
-      "time": 10.4713,
+      "time": 7.4709,
       "type": "bar",
-      "label": "bar_8"
+      "label": "bar_6"
     },
     {
-      "time": 11.9672,
+      "time": 8.9651,
       "type": "bar",
-      "label": "bar_9"
+      "label": "bar_7"
     },
     {
-      "time": 13.0891,
+      "time": 9.1519,
       "type": "section",
       "label": "outro"
-    },
-    {
-      "time": 13.4631,
-      "type": "bar",
-      "label": "bar_10"
     }
   ]
 }

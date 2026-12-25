@@ -1,10 +1,6 @@
 {
-  "title": "Melancholic Sad Lofi Cue in D Dorian",
-  "bpm": 62.325,
-  "duration": 14.0,
-  "bars": 4,
-  "genre": "sad_lofi",
-  "mood": "melancholic",
+  "bpm": 63.18922189893897,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,52 +13,47 @@
       "label": "bar_1"
     },
     {
-      "time": 1.9254,
+      "time": 1.4243,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 3.8508,
+      "time": 2.8486,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 3.8508,
+      "time": 2.8486,
       "type": "fx",
       "label": "impact"
     },
     {
-      "time": 3.8508,
+      "time": 3.7981,
       "type": "bar",
       "label": "bar_2"
     },
     {
-      "time": 7.7016,
+      "time": 5.6972,
       "type": "section",
       "label": "break"
     },
     {
-      "time": 7.7016,
-      "type": "bar",
-      "label": "bar_3"
-    },
-    {
-      "time": 9.627,
+      "time": 7.1215,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 9.627,
+      "time": 7.1215,
       "type": "fx",
       "label": "impact"
     },
     {
-      "time": 11.5524,
+      "time": 7.5962,
       "type": "bar",
-      "label": "bar_4"
+      "label": "bar_3"
     },
     {
-      "time": 13.4778,
+      "time": 9.9701,
       "type": "section",
       "label": "outro"
     }

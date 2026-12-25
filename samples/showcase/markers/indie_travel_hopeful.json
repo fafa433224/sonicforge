@@ -1,10 +1,6 @@
 {
-  "title": "Hopeful Indie Travel Cue in A Lydian",
-  "bpm": 122.421,
-  "duration": 14.0,
-  "bars": 8,
-  "genre": "indie_travel",
-  "mood": "hopeful",
+  "bpm": 109.79162309854745,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,74 +13,59 @@
       "label": "bar_1"
     },
     {
-      "time": 1.9604,
+      "time": 1.3662,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 1.9604,
+      "time": 2.186,
       "type": "bar",
       "label": "bar_2"
     },
     {
-      "time": 3.9209,
+      "time": 2.7324,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 3.9209,
+      "time": 2.7324,
       "type": "fx",
       "label": "impact"
     },
     {
-      "time": 3.9209,
+      "time": 4.3719,
       "type": "bar",
       "label": "bar_3"
     },
     {
-      "time": 5.8813,
-      "type": "bar",
-      "label": "bar_4"
-    },
-    {
-      "time": 7.8418,
+      "time": 5.4649,
       "type": "section",
       "label": "break"
     },
     {
-      "time": 7.8418,
+      "time": 6.5579,
       "type": "bar",
-      "label": "bar_5"
+      "label": "bar_4"
     },
     {
-      "time": 9.8022,
+      "time": 6.8311,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 9.8022,
+      "time": 6.8311,
       "type": "fx",
       "label": "impact"
     },
     {
-      "time": 9.8022,
+      "time": 8.7438,
       "type": "bar",
-      "label": "bar_6"
+      "label": "bar_5"
     },
     {
-      "time": 11.7627,
-      "type": "bar",
-      "label": "bar_7"
-    },
-    {
-      "time": 13.7231,
+      "time": 9.5636,
       "type": "section",
       "label": "outro"
-    },
-    {
-      "time": 13.7231,
-      "type": "bar",
-      "label": "bar_8"
     }
   ]
 }

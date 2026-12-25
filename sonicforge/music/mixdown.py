@@ -12,8 +12,9 @@ from typing import Union
 
 import numpy as np
 
-from ..core.dsp import exciter, high_shelf, highpass, lowpass, peaking, sweep_filter, tilt_eq
+from ..core.dsp import exciter, high_shelf, highpass, low_shelf, lowpass, peaking, sweep_filter, tilt_eq
 from ..core.fx import (
+    _PB_REVERB_MAP,
     compress,
     convolve_reverb,
     delay,
@@ -22,12 +23,13 @@ from ..core.fx import (
     limit_true_peak,
     make_ir,
     multiband_duck,
+    reverb,
     saturate,
     stereo_imager,
     transient_shaper,
     vinyl_crackle,
 )
-from ..core.pro_dsp import pedalboard_studio_polish
+from ..core.pro_dsp import HAVE_PEDALBOARD, pedalboard_studio_polish
 from ..core.util import (
     SR_DEFAULT,
     as_stereo,
@@ -93,39 +95,64 @@ def render_score(score: Score, sr: int = SR_DEFAULT, stems: bool = False,
     has_lead = any(t.role == "lead" for t in score.tracks)
     master = score.master
     reverb_size = master.get("reverb", "hall")
-    ir = None
-    if any(t.send_reverb > 0 for t in score.tracks):
-        ir = make_ir(sr, reverb_size, decay=1.0, predelay=0.02, seed=seed)
+    use_pb_rev = HAVE_PEDALBOARD and (reverb_size in _PB_REVERB_MAP)
 
     for ti, track in enumerate(score.tracks):
         audio = render_track(track, sr, score.bpm, score.duration, seed + ti * 97)
         audio = apply_automation(audio, sr, score.bpm, track.automation)
-        # Spectral masking EQ & per-role punch so elements sit cleanly together.
+        # Per-role spectral carving so every instrument occupies a clean frequency lane.
         if track.role == "drums":
-            audio = transient_shaper(audio, sr, attack_gain=0.18, sustain_gain=-0.04)
+            audio = transient_shaper(audio, sr, attack_gain=0.22, sustain_gain=-0.05)
+            audio = highpass(audio, sr, 30.0, 0.707)
+            audio = peaking(audio, sr, 280.0, -1.8, 1.0)
+            audio = high_shelf(audio, sr, min(7200.0, sr * 0.42), 2.0, 0.7)
         elif track.role == "bass":
-            audio = peaking(audio, sr, 820.0, 1.8, 1.0)
-        elif track.role in ("pad", "keys"):
-            audio = peaking(audio, sr, 260.0, -2.5, 1.1)
+            audio = highpass(audio, sr, 26.0, 0.707)
+            audio = peaking(audio, sr, 240.0, -1.8, 1.0)
+            audio = peaking(audio, sr, 760.0, 2.2, 1.0)
+            audio = lowpass(audio, sr, 1300.0, 0.707)
+        elif track.role == "keys":
+            audio = highpass(audio, sr, 105.0, 0.707)
+            audio = peaking(audio, sr, 280.0, -2.4, 1.0)
             if has_lead:
-                audio = peaking(audio, sr, 2400.0, -1.6, 1.2)
-        elif track.role == "arp" and has_lead:
-            audio = peaking(audio, sr, 2600.0, -1.2, 1.3)
+                audio = peaking(audio, sr, 2500.0, -1.5, 1.2)
+            else:
+                audio = peaking(audio, sr, 2600.0, 1.4, 1.0)
+            audio = high_shelf(audio, sr, min(6800.0, sr * 0.42), 1.4, 0.7)
+        elif track.role == "pad":
+            audio = highpass(audio, sr, 145.0, 0.707)
+            audio = peaking(audio, sr, 300.0, -3.0, 1.0)
+            if has_lead:
+                audio = peaking(audio, sr, 2400.0, -2.2, 1.2)
+            audio = high_shelf(audio, sr, min(6000.0, sr * 0.42), 2.0, 0.7)
+        elif track.role in ("arp", "pluck"):
+            audio = highpass(audio, sr, 165.0, 0.707)
+            audio = peaking(audio, sr, 300.0, -1.6, 1.0)
+            if has_lead:
+                audio = peaking(audio, sr, 2600.0, -1.2, 1.3)
+            audio = high_shelf(audio, sr, min(5500.0, sr * 0.42), 1.6, 0.7)
         elif track.role == "lead":
-            audio = peaking(audio, sr, 2900.0, 1.8, 1.0)
+            audio = highpass(audio, sr, 175.0, 0.707)
+            audio = peaking(audio, sr, 320.0, -1.6, 1.0)
+            audio = peaking(audio, sr, 2650.0, 2.4, 0.9)
+            audio = high_shelf(audio, sr, min(7000.0, sr * 0.42), 2.0, 0.7)
+        else:
+            audio = highpass(audio, sr, 34.0, 0.707)
         audio = audio * db_to_lin(track.gain_db)
         audio = pan_stereo(audio, track.pan)
-        audio = highpass(audio, sr, 22.0 if track.role == "bass" else 28.0, 0.7)
-        if track.send_reverb > 0 and ir is not None:
-            # High-pass send at ~220 Hz to prevent low-end mud.
-            send_src = highpass(audio, sr, 220.0, 0.7) if track.role != "bass" else highpass(audio, sr, 380.0, 0.7)
-            wet = convolve_reverb(send_src, sr, ir, 1.0)
-            audio = audio + wet * track.send_reverb
+        if track.send_reverb > 0:
+            # Abbey Road reverb send: HPF mud & LPF hiss before smooth algorithmic hall.
+            hp_fc = 380.0 if track.role == "bass" else 250.0
+            send_src = lowpass(highpass(audio, sr, hp_fc, 0.7), sr, min(8500.0, sr * 0.42), 0.7)
+            wet = reverb(send_src, sr, size=reverb_size, mix=1.0, decay=1.0, seed=seed)
+            if use_pb_rev:
+                wet = wet - send_src * 0.65
+            audio = audio + wet * (track.send_reverb * 0.78)
         if track.send_delay > 0:
             # Tempo-synced ping-pong dotted-8th delay send.
-            send_src = highpass(audio, sr, 240.0, 0.7)
-            wet = delay(send_src, sr, time=0.32, feedback=0.34, mix=1.0,
-                        damping=0.45, pingpong=True, bpm=score.bpm, sync_beats=0.75)
+            send_src = lowpass(highpass(audio, sr, 260.0, 0.7), sr, min(6800.0, sr * 0.42), 0.7)
+            wet = delay(send_src, sr, time=0.32, feedback=0.32, mix=1.0,
+                        damping=0.48, pingpong=True, bpm=score.bpm, sync_beats=0.75)
             audio = audio + wet * track.send_delay
         if track.role == "drums":
             drums_audio = audio
@@ -189,28 +216,30 @@ def render_score(score: Score, sr: int = SR_DEFAULT, stems: bool = False,
             continue
         place(total, fx, samples(float(ev["at"]), sr), float(ev.get("gain", 0.25)))
 
-    # Master chain: clean sub, glue compression, oversampled warmth, harmonic air, optional JUCE polish, loudness & true-peak ISP limit.
-    total = highpass(total, sr, 24.0, 0.7)
+    # Master chain: clean sub, tonal clarity EQ, transparent single-stage glue, subtle warmth & air, true-peak ISP limit.
+    total = highpass(total, sr, 28.0, 0.707)
+    # Remove boxy mud and open up upper-mid presence/clarity across every genre.
+    total = peaking(total, sr, 295.0, -2.0, 0.9)
+    bright_v = max(0.0, min(1.0, float(master.get("brightness", 0.55))))
+    total = peaking(total, sr, 2500.0, 1.6 + 0.9 * bright_v, 0.75)
     total = compress(total, sr, float(master.get("bus_threshold", -18.0)),
-                     float(master.get("bus_ratio", 2.5)), attack=0.012,
-                     release=0.16, knee_db=6.0)
-    total = saturate(total, sr, drive_db=1.8, color="warm", mix=0.30, oversample=2)
-    bright_v = float(master.get("brightness", 0.55))
-    total = exciter(total, sr, cutoff=3800.0, amount=0.07 + 0.13 * max(0.0, min(1.0, bright_v)))
+                     min(2.8, float(master.get("bus_ratio", 2.4))), attack=0.018,
+                     release=0.18, knee_db=8.0)
+    total = saturate(total, sr, drive_db=1.1, color="warm", mix=0.18, oversample=2)
+    total = exciter(total, sr, cutoff=4200.0, amount=0.03 + 0.05 * bright_v, drive_amt=1.55)
     eq_high = float(master.get("eq_high", 0.0))
-    if abs(eq_high) > 0.05:
-        total = high_shelf(total, sr, min(8000.0, sr * 0.45), eq_high, 0.7)
-    # Subtle optional JUCE studio polish (transparent no-op if pedalboard isn't installed).
+    air_shelf = eq_high + 1.4 * bright_v
+    if abs(air_shelf) > 0.05:
+        total = high_shelf(total, sr, min(8000.0, sr * 0.44), air_shelf, 0.68)
+    # Keep JUCE polish focused on gentle shelf air only (avoids muddy double-compression/reverb).
     total = pedalboard_studio_polish(
         total, sr,
-        reverb_wet=float(master.get("glue_reverb", 0.04)),
-        room_size=0.42,
-        comp_threshold_db=-14.0,
-        comp_ratio=1.6,
-        air_db=0.6 if bright_v > 0.6 else 0.0,
-        warm_db=0.5,
+        reverb_wet=0.0,
+        comp_ratio=1.0,
+        air_db=0.8 if bright_v > 0.55 else 0.0,
+        warm_db=0.0,
     )
-    total = stereo_imager(total, sr, width=float(master.get("width", 1.14)), bass_mono_hz=120.0)
+    total = stereo_imager(total, sr, width=float(master.get("width", 1.16)), bass_mono_hz=125.0)
     total = fade_edges(total, sr, 0.02, min(0.5, max(0.05, score.duration * 0.06)))
     target = float(master.get("lufs", -14.0))
     ceiling = float(master.get("ceiling", 0.95))

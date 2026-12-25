@@ -1,10 +1,6 @@
 {
-  "title": "Uplifting Future Bass Cue in A Major",
-  "bpm": 143.799,
-  "duration": 14.0,
-  "bars": 9,
-  "genre": "future_bass",
-  "mood": "uplifting",
+  "bpm": 140.12060303867258,
+  "duration": 10.0,
   "markers": [
     {
       "time": 0.0,
@@ -17,94 +13,79 @@
       "label": "bar_1"
     },
     {
-      "time": 1.669,
-      "type": "bar",
-      "label": "bar_2"
+      "time": 1.1692,
+      "type": "fx",
+      "label": "riser"
     },
     {
-      "time": 1.8776,
+      "time": 1.2846,
       "type": "section",
       "label": "build"
     },
     {
-      "time": 2.3552,
-      "type": "fx",
-      "label": "riser"
-    },
-    {
-      "time": 3.338,
+      "time": 1.7128,
       "type": "bar",
-      "label": "bar_3"
+      "label": "bar_2"
     },
     {
-      "time": 3.7552,
+      "time": 2.5692,
       "type": "drop",
       "label": "main"
     },
     {
-      "time": 3.7552,
+      "time": 2.5692,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 5.007,
+      "time": 3.4256,
       "type": "bar",
-      "label": "bar_4"
+      "label": "bar_3"
     },
     {
-      "time": 6.676,
-      "type": "bar",
-      "label": "bar_5"
-    },
-    {
-      "time": 7.5105,
-      "type": "section",
-      "label": "break"
-    },
-    {
-      "time": 7.9881,
+      "time": 5.023,
       "type": "fx",
       "label": "riser"
     },
     {
-      "time": 8.345,
-      "type": "bar",
-      "label": "bar_6"
+      "time": 5.1384,
+      "type": "section",
+      "label": "break"
     },
     {
-      "time": 9.3881,
+      "time": 5.1384,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 6.423,
       "type": "drop",
       "label": "main_2"
     },
     {
-      "time": 9.3881,
+      "time": 6.423,
       "type": "fx",
       "label": "impact_soft"
     },
     {
-      "time": 9.3881,
+      "time": 6.423,
       "type": "fx",
       "label": "sub_drop"
     },
     {
-      "time": 10.014,
+      "time": 6.8512,
       "type": "bar",
-      "label": "bar_7"
+      "label": "bar_5"
     },
     {
-      "time": 11.683,
+      "time": 8.5641,
       "type": "bar",
-      "label": "bar_8"
+      "label": "bar_6"
     },
     {
-      "time": 13.1434,
+      "time": 8.9923,
       "type": "section",
       "label": "outro"
-    },
-    {
-      "time": 13.352,
-      "type": "bar",
-      "label": "bar_9"
     }
   ]
 }

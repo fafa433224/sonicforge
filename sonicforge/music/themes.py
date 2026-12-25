@@ -108,12 +108,12 @@ def compose_goldmine_theme(duration: float = 92.0, seed: int = 7,
     # ------------------------------------------------------------------
     for b in range(4):
         bs = b * 4.0
-        sub_notes.append(Note(bs, 3.95, 38 + shift, 0.62 if b < 2 else 0.72))
-        drum_events.append(DrumEvent(bs + 2.0, "anvil", 0.58 + 0.08 * b, -0.35 if b % 2 else 0.35, 1.2))
-        if b == 3:
-            drum_events.append(DrumEvent(bs + 3.0, "anvil", 0.78, 0.0, 1.3))
         if b >= 2:
-            drum_events.append(DrumEvent(bs + 0.0, "taiko", 0.52 + 0.1 * (b - 2), 0.0, 1.2))
+            sub_notes.append(Note(bs, 3.95, 38 + shift, 0.38 if b == 2 else 0.50))
+            drum_events.append(DrumEvent(bs + 0.0, "taiko", 0.52 + 0.12 * (b - 2), 0.0, 1.2))
+        drum_events.append(DrumEvent(bs + 2.0, "anvil", 0.64 + 0.08 * b, -0.35 if b % 2 else 0.35, 1.2))
+        if b == 3:
+            drum_events.append(DrumEvent(bs + 3.0, "anvil", 0.84, 0.0, 1.3))
     # Haunting solo sitar unveils the Call motif an octave above.
     sitar_notes.extend(_transpose_motif(call_a, 0.0, 12 + shift, 0.78, -0.18))
     sitar_notes.extend(_transpose_motif(call_b, 4.0, 12 + shift, 0.76, 0.16))
@@ -238,10 +238,10 @@ def compose_goldmine_theme(duration: float = 92.0, seed: int = 7,
     ]
     for i, (br, voicing) in enumerate(break_chords):
         bs = (18 + i) * 4.0
-        sub_notes.append(Note(bs, 3.8, br + shift, 0.56))
+        sub_notes.append(Note(bs, 3.8, br + shift, 0.32 if i < 3 else 0.42))
         for vm in voicing:
-            choir_pad_notes.append(Note(bs, 3.9, vm + shift, 0.50))
-            string_notes.append(Note(bs, 3.9, vm + shift + (12 if vm < 55 else 0), 0.44))
+            choir_pad_notes.append(Note(bs, 3.9, vm + shift, 0.52))
+            string_notes.append(Note(bs, 3.9, vm + shift + (12 if vm < 55 else 0), 0.46))
         if i % 2 == 0:
             drum_events.append(DrumEvent(bs + 2.0, "anvil", 0.50, -0.45 if i == 0 else 0.45, 1.4))
     # Expressive solo violin variation (high lyrical octave with glides!).
@@ -358,35 +358,35 @@ def compose_goldmine_theme(duration: float = 92.0, seed: int = 7,
     drum_events.append(DrumEvent(f_bs + 2.0, "crash", 0.95, 0.2, 2.4))
 
     tracks = [
-        Track("drums", "dhol", drum_events, role="drums", gain_db=-1.0, pan=0.0, send_reverb=0.22),
-        Track("sub808", "sub808", sub_notes, role="bass", gain_db=-1.8, pan=0.0, send_reverb=0.04, sidechain=True),
-        Track("war_horn", "war_horn", horn_notes, role="keys", gain_db=-2.8, pan=0.0, send_reverb=0.34, sidechain=True),
-        Track("power_guitar", "power_guitar", guitar_notes, role="keys", gain_db=-4.2, pan=-0.16, send_reverb=0.20, sidechain=True),
-        Track("brass", "brass", brass_notes, role="lead", gain_db=-3.6, pan=0.10, send_reverb=0.32),
-        Track("war_choir", "war_choir", choir_notes, role="pad", gain_db=-4.8, pan=0.0, send_reverb=0.46, sidechain=True),
-        Track("choir_pad", "choir_pad", choir_pad_notes, role="pad", gain_db=-6.5, pan=0.0, send_reverb=0.54),
-        Track("strings", "string_pad", string_notes, role="pad", gain_db=-6.8, pan=0.0, send_reverb=0.48),
-        Track("sitar", "sitar_pluck", sitar_notes, role="pluck", gain_db=-5.2, pan=-0.22, send_reverb=0.36, send_delay=0.18),
-        Track("violin", "violin", violin_notes, role="lead", gain_db=-3.2, pan=0.14, send_reverb=0.42, send_delay=0.14),
-        Track("nadaswaram", "nadaswaram_lead", nadaswaram_notes, role="lead", gain_db=-4.2, pan=0.05, send_reverb=0.34, send_delay=0.16),
+        Track("drums", "dhol", drum_events, role="drums", gain_db=0.0, pan=0.0, send_reverb=0.18),
+        Track("sub808", "sub808", sub_notes, role="bass", gain_db=-5.6, pan=0.0, send_reverb=0.0, sidechain=True),
+        Track("war_horn", "war_horn", horn_notes, role="keys", gain_db=-3.0, pan=0.0, send_reverb=0.26, sidechain=True),
+        Track("power_guitar", "power_guitar", guitar_notes, role="keys", gain_db=-3.4, pan=-0.28, send_reverb=0.14, sidechain=True),
+        Track("brass", "brass", brass_notes, role="lead", gain_db=-2.2, pan=0.18, send_reverb=0.24),
+        Track("war_choir", "war_choir", choir_notes, role="pad", gain_db=-4.6, pan=0.0, send_reverb=0.38, sidechain=True),
+        Track("choir_pad", "choir_pad", choir_pad_notes, role="pad", gain_db=-6.2, pan=0.0, send_reverb=0.46),
+        Track("strings", "string_pad", string_notes, role="pad", gain_db=-5.8, pan=0.0, send_reverb=0.40),
+        Track("sitar", "sitar_pluck", sitar_notes, role="pluck", gain_db=-3.2, pan=-0.26, send_reverb=0.28, send_delay=0.16),
+        Track("violin", "violin", violin_notes, role="lead", gain_db=-1.6, pan=0.14, send_reverb=0.34, send_delay=0.12),
+        Track("nadaswaram", "nadaswaram_lead", nadaswaram_notes, role="lead", gain_db=-2.6, pan=0.06, send_reverb=0.28, send_delay=0.14),
     ]
 
     # Cinematic FX layer aligned to exact bar boundaries.
     fx = [
-        {"at": 0.0, "name": "thunder_crack", "gain": 0.34, "params": {"dur": 3.4}},
+        {"at": 0.0, "name": "thunder_crack", "gain": 0.36, "params": {"dur": 3.4}},
         {"at": 0.2, "name": "fire_roar", "gain": 0.16, "params": {"dur": 8.0}},
-        {"at": 9 * 4.0 * spb - 1.6, "name": "riser_tension", "gain": 0.34, "params": {"dur": 2.4}},
-        {"at": 10 * 4.0 * spb, "name": "impact_deep", "gain": 0.44, "params": {"dur": 1.8}},
-        {"at": 10 * 4.0 * spb, "name": "sub_drop", "gain": 0.32, "params": {"dur": 2.0}},
-        {"at": 10 * 4.0 * spb, "name": "war_horn_blast", "gain": 0.24, "params": {"dur": 2.6}},
-        {"at": 18 * 4.0 * spb, "name": "thunder_crack", "gain": 0.28, "params": {"dur": 3.0}},
-        {"at": 18 * 4.0 * spb, "name": "fire_roar", "gain": 0.14, "params": {"dur": 10.0}},
-        {"at": 24 * 4.0 * spb - 1.4, "name": "riser_tension", "gain": 0.40, "params": {"dur": 2.8}},
-        {"at": 25 * 4.0 * spb, "name": "explosion_big", "gain": 0.42, "params": {"dur": 2.6}},
-        {"at": 25 * 4.0 * spb, "name": "sub_drop", "gain": 0.36, "params": {"dur": 2.2}},
-        {"at": 25 * 4.0 * spb, "name": "crowd_stomp", "gain": 0.30, "params": {"dur": 1.2}},
+        {"at": 9 * 4.0 * spb - 1.6, "name": "riser_tension", "gain": 0.38, "params": {"dur": 2.4}},
+        {"at": 10 * 4.0 * spb, "name": "impact_deep", "gain": 0.38, "params": {"dur": 1.8}},
+        {"at": 10 * 4.0 * spb, "name": "sub_drop", "gain": 0.22, "params": {"dur": 1.8}},
+        {"at": 10 * 4.0 * spb, "name": "war_horn_blast", "gain": 0.26, "params": {"dur": 2.6}},
+        {"at": 18 * 4.0 * spb, "name": "thunder_crack", "gain": 0.26, "params": {"dur": 3.0}},
+        {"at": 18 * 4.0 * spb, "name": "fire_roar", "gain": 0.12, "params": {"dur": 10.0}},
+        {"at": 24 * 4.0 * spb - 1.4, "name": "riser_tension", "gain": 0.42, "params": {"dur": 2.8}},
+        {"at": 25 * 4.0 * spb, "name": "explosion_big", "gain": 0.40, "params": {"dur": 2.6}},
+        {"at": 25 * 4.0 * spb, "name": "sub_drop", "gain": 0.24, "params": {"dur": 2.0}},
+        {"at": 25 * 4.0 * spb, "name": "crowd_stomp", "gain": 0.32, "params": {"dur": 1.2}},
         {"at": 32 * 4.0 * spb + 2.0 * spb, "name": "explosion_big", "gain": 0.38, "params": {"dur": 3.2}},
-        {"at": 32 * 4.0 * spb + 2.0 * spb, "name": "war_horn_blast", "gain": 0.30, "params": {"dur": 4.2}},
+        {"at": 32 * 4.0 * spb + 2.0 * spb, "name": "war_horn_blast", "gain": 0.32, "params": {"dur": 4.2}},
     ]
 
     sections = [
@@ -413,17 +413,17 @@ def compose_goldmine_theme(duration: float = 92.0, seed: int = 7,
     markers.sort(key=lambda m: m["time"])
 
     master = {
-        "lufs": -12.0,
+        "lufs": -12.2,
         "reverb": "cathedral",
-        "sidechain": 0.24,
-        "bus_threshold": -15.5,
-        "bus_ratio": 3.4,
-        "eq_high": 1.4,
+        "sidechain": 0.28,
+        "bus_threshold": -16.0,
+        "bus_ratio": 2.4,
+        "eq_high": 1.6,
         "ceiling": 0.95,
         "true_peak": -1.0,
-        "brightness": 0.68,
-        "width": 1.24,
-        "glue_reverb": 0.05,
+        "brightness": 0.78,
+        "width": 1.28,
+        "glue_reverb": 0.0,
     }
 
     return Score(

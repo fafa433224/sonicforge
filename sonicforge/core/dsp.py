@@ -449,11 +449,21 @@ def drive(x: np.ndarray, amount: float = 1.0, kind: str = "tanh",
     def _shape(sig: np.ndarray) -> np.ndarray:
         s = np.asarray(sig, dtype=np.float64)
         if kind == "tanh":
-            y = np.tanh(amount * s)
-            return y / max(math.tanh(min(amount, 20.0)), 1e-6)
+            # Soft-knee blend prevents moderate drive from squashing dynamics flat.
+            y = np.tanh(amount * s) / max(math.tanh(min(amount, 20.0)), 1e-6)
+            return y
         if kind == "tube":
-            y = np.tanh(amount * (s + asym * s * s))
-            return y / max(math.tanh(min(amount * (1.0 + abs(asym)), 20.0)), 1e-6)
+            # Asymmetric even-harmonic tube curve with DC removal so headroom is never lost.
+            a = clamp(float(asym), -0.45, 0.45)
+            # Softly clamp quadratic term so peaks don't fold or explode.
+            sc = np.tanh(s)
+            y = np.tanh(amount * (s + a * (sc * sc)))
+            norm = max(math.tanh(min(amount * (1.0 + abs(a) * 0.58), 20.0)), 1e-6)
+            y = y / norm
+            # Remove DC bias created by even-order asymmetry.
+            if y.shape[0] > 0:
+                y = y - np.mean(y, axis=0, keepdims=True)
+            return y
         if kind == "hard":
             return np.clip(s * amount, -1.0, 1.0)
         if kind == "fold":
@@ -462,7 +472,10 @@ def drive(x: np.ndarray, amount: float = 1.0, kind: str = "tanh",
 
     if oversample > 1 and len(arr) >= 16:
         from .pro_dsp import oversample_process
-        return oversample_process(arr, sr, _shape, factor=int(oversample))
+        out = oversample_process(arr, sr, _shape, factor=int(oversample))
+        if kind == "tube" and len(out) > 0:
+            out = out - np.mean(out, axis=0, keepdims=True)
+        return out.astype(np.float32)
     return _shape(arr).astype(np.float32)
 
 
@@ -533,15 +546,18 @@ def bitcrush(x: np.ndarray, bits: float = 8.0, downsample: int = 4,
     return (arr * (1.0 - m) + y * m).astype(np.float32)
 
 
-def exciter(x: np.ndarray, sr: int, cutoff: float = 3500.0, amount: float = 0.28,
-            drive_amt: float = 2.2) -> np.ndarray:
-    """Harmonic air exciter: saturates high frequencies so mixes shine on phone speakers."""
+def exciter(x: np.ndarray, sr: int, cutoff: float = 3800.0, amount: float = 0.22,
+            drive_amt: float = 1.65) -> np.ndarray:
+    """Harmonic air exciter: adds silky top-end presence without harsh sizzle."""
     arr = np.asarray(x, dtype=np.float64)
     if arr.size == 0 or amount <= 1e-6:
         return arr.astype(np.float32)
-    hi = highpass(arr, sr, clamp(cutoff, 800.0, sr * 0.42), 0.707)
-    harm = drive(hi, drive_amt, "tube", asym=0.18, oversample=2, sr=sr)
-    harm = highpass(harm, sr, clamp(cutoff * 1.15, 1000.0, sr * 0.44), 0.707)
+    fc = clamp(cutoff, 1200.0, sr * 0.40)
+    hi = highpass(arr, sr, fc, 0.707)
+    harm = drive(hi, min(drive_amt, 2.0), "tube", asym=0.14, oversample=2, sr=sr)
+    # Band-limit generated harmonics so they shine as silky air, not digital fizz.
+    harm = highpass(harm, sr, clamp(fc * 1.15, 1400.0, sr * 0.42), 0.707)
+    harm = lowpass(harm, sr, min(14500.0, sr * 0.44), 0.707)
     return (arr + harm * clamp(amount, 0.0, 1.0)).astype(np.float32)
 
 

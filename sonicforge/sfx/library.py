@@ -151,8 +151,13 @@ def _pan_sweep(mono: np.ndarray, pan_from: float, pan_to: float) -> np.ndarray:
 def _finish(y: np.ndarray, sr: int, peak_target: float = 0.9,
             fades: bool = True, do_normalize: bool = True) -> np.ndarray:
     y = as_stereo(np.asarray(y, dtype=np.float64))
-    y = dc_block(y, sr, 18.0)
+    y = dc_block(y, sr, 20.0)
     if do_normalize:
+        # Gently tame isolated ultra-sharp spikes so SFX stay loud & impactful without clipping.
+        pk = float(np.max(np.abs(y))) if y.size else 0.0
+        rms = float(np.sqrt(np.mean(y * y))) if y.size else 0.0
+        if pk > 1e-6 and rms > 1e-6 and (pk / rms) > 6.5:
+            y = np.tanh(y / (rms * 4.2)) * (rms * 4.2)
         y = normalize(y, peak_target)
     if fades:
         y = fade_edges(y, sr, 0.003, 0.03)
@@ -1295,18 +1300,21 @@ def stinger(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 2.5, *,
         y = np.zeros((n, 2), dtype=np.float64)
         # Lip-buzz overshoot gives massive real brass-horn growl instead of static saw buzz.
         lip = 2.0 ** ((26.0 * np.exp(-t / 0.042)) / 1200.0)
-        for f, g, det in ((36.7, 0.9, 16.0), (73.4, 0.7, 22.0), (110.0, 0.45, 18.0), (146.8, 0.30, 14.0)):
+        for f, g, det in ((36.7, 0.55, 16.0), (73.4, 0.85, 22.0), (110.0, 0.62, 18.0), (146.8, 0.45, 14.0), (220.0, 0.25, 12.0)):
             y += g * supersaw(f * lip, n, sr, voices=5, detune_cents=det, stereo=True, seed=seed + int(f))
-        sub = _sub_thump(sr, dur, 92.0, 34.0, dur * 0.45, 0.85, 0.08)
+        sub = _sub_thump(sr, dur, 92.0, 36.0, dur * 0.42, 0.52, 0.08)
         y += sub[:, None]
-        env = adsr(n, sr, 0.075, 0.32, 0.76, min(1.3, dur * 0.55))
-        y = sweep_filter(y, sr, 360.0, 4200.0, "lowpass", 1.28, block=160)
-        y = peaking(y, sr, 360.0, 3.0, 1.0)
-        y = peaking(y, sr, 1080.0, 2.8, 1.2)
-        y = drive(y * env[:, None], 2.0, "tube", asym=0.16, oversample=2, sr=sr)
-        y += 0.16 * _stereo_noise(n, sr, "brown", seed + 17) * env[:, None]
-        out = mono_below(y, sr, 120.0)
-        out = _with_reverb(out, sr, "cathedral", 0.38, seed)
+        env = adsr(n, sr, 0.065, 0.30, 0.78, min(1.3, dur * 0.55))
+        y = sweep_filter(y, sr, 480.0, 6800.0, "lowpass", 1.18, block=160)
+        y = highpass(y, sr, 34.0, 0.707)
+        y = peaking(y, sr, 260.0, -2.2, 1.0)
+        y = peaking(y, sr, 1180.0, 3.0, 1.1)
+        y = peaking(y, sr, 2550.0, 3.4, 1.1)
+        y = high_shelf(y, sr, 5200.0, 2.4, 0.7)
+        y = drive(y * env[:, None], 1.45, "tube", asym=0.10, oversample=2, sr=sr)
+        y += 0.10 * bandpass(_stereo_noise(n, sr, "pink", seed + 17), sr, 1800.0, 0.7) * env[:, None]
+        out = mono_below(y, sr, 125.0)
+        out = _with_reverb(out, sr, "cathedral", 0.34, seed)
         return _finish(out, sr, 0.95)
     if kind in ("sting", "horror_sting", "dissonant_sting"):
         n = _n(dur, sr)
@@ -1329,13 +1337,15 @@ def stinger(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 2.5, *,
         f = np.geomspace(150.0, 26.0, n)
         ph = TWO_PI * np.cumsum(f) / sr
         env = np.exp(-t / max(0.36 * dur, 0.08))
-        # Add subtle 2nd/3rd harmonics + punch click so phone speakers feel the drop!
-        y = (np.sin(ph) + 0.28 * np.sin(ph * 2.0) + 0.1 * np.sin(ph * 3.0)) * env
-        click = _noise_burst(sr, 0.014, 1800, 0.8, 0.004, "white", seed, 0.5)
+        # Add warm harmonics + punch click + subtle air drop so phone speakers feel it!
+        y = (np.sin(ph) + 0.34 * np.sin(ph * 2.0) + 0.16 * np.sin(ph * 3.0)) * env
+        click = _noise_burst(sr, 0.025, 2200, 0.7, 0.008, "white", seed, 0.68)
+        air_whoosh = sweep_filter(noise(n, "pink", make_rng(seed, "sd-air"), seed + 9), sr, 4200.0, 320.0, "bandpass", 1.2) * env * 0.32
         ln_c = min(len(click), n)
         y[:ln_c] += click[:ln_c]
-        y = drive(y, 1.9, "tube", asym=0.14, oversample=2, sr=sr)
-        out = stereo_imager(stereoize(y, sr, 0.35, seed), sr, width=1.1, bass_mono_hz=120.0)
+        y = y + air_whoosh
+        y = drive(y, 1.45, "tube", asym=0.10, oversample=2, sr=sr)
+        out = stereo_imager(stereoize(y, sr, 0.42, seed), sr, width=1.15, bass_mono_hz=120.0)
         return _finish(out, sr, 0.95)
     if kind in ("boom", "hit_boom", "deep_boom"):
         return impact(sr, seed, dur, material="stone", size=1.8, pitch=0.7,
@@ -1816,12 +1826,14 @@ def viral_sfx(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
 
     if kind == "riser_tension":
         u = np.clip(t / max(dur, 1e-3), 0, 1)
-        f_rise = np.geomspace(98.0, 740.0, n)
-        y = supersaw(f_rise, n, sr, voices=5, detune_cents=26.0, stereo=True, seed=seed) * 0.34
-        y += np.sin(TWO_PI * np.cumsum(f_rise * 1.5) / sr)[:, None] * 0.28
-        y += sweep_filter(_stereo_noise(n, sr, "pink", seed + 5), sr, 240.0, 10500.0, "bandpass", 1.1) * 0.92
-        y = drive(y * (u ** 1.9)[:, None], 1.4, "tube", asym=0.1, oversample=2, sr=sr)
-        return _finish(_with_reverb(y, sr, "hall", 0.30, seed), sr, 0.94)
+        f_rise = np.geomspace(130.0, 1180.0, n)
+        y = supersaw(f_rise, n, sr, voices=5, detune_cents=24.0, stereo=True, seed=seed) * 0.36
+        y += np.sin(TWO_PI * np.cumsum(f_rise * 1.5) / sr)[:, None] * 0.24
+        y += sweep_filter(_stereo_noise(n, sr, "pink", seed + 5), sr, 380.0, 13200.0, "bandpass", 1.15) * 1.15
+        y = highpass(y, sr, 180.0, 0.707)
+        y = high_shelf(y, sr, 6000.0, 2.2, 0.7)
+        y = drive(y * (u ** 1.85)[:, None], 1.2, "tube", asym=0.08, oversample=2, sr=sr)
+        return _finish(_with_reverb(y, sr, "hall", 0.28, seed), sr, 0.78)
 
     if kind == "shimmer_swell":
         u = np.clip(t / max(dur, 1e-3), 0, 1)
@@ -2031,12 +2043,13 @@ def viral_sfx(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
         return _finish(stereoize(y, sr, 0.25, seed), sr, 0.88)
 
     if kind == "bonk_hit":
-        f = np.geomspace(560.0, 190.0, n)
-        body = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-t / 0.085)
-        knock = 0.48 * np.sin(TWO_PI * 820.0 * t) * np.exp(-t / 0.036)
-        # Soft-clip onset spike so perceived loudness stays huge & comic.
-        y = drive((body * 1.15 + knock) * 1.4, 2.6, "tanh", oversample=2, sr=sr)
-        return _finish(_with_reverb(stereoize(y, sr, 0.25, seed), sr, "tight_room", 0.16, seed), sr, 0.94)
+        f = np.geomspace(640.0, 210.0, n)
+        body = np.sin(TWO_PI * np.cumsum(f) / sr) * np.exp(-t / 0.082)
+        knock = 0.62 * np.sin(TWO_PI * 980.0 * t) * np.exp(-t / 0.036)
+        snap = 0.38 * np.sin(TWO_PI * 1960.0 * t) * np.exp(-t / 0.018)
+        wood = bandpass(noise(n, "white", rng, seed), sr, 2400.0, 1.4) * np.exp(-t / 0.014) * 0.52
+        y = drive((body * 1.1 + knock + snap + wood) * 1.25, 1.9, "tanh", oversample=2, sr=sr)
+        return _finish(_with_reverb(stereoize(y, sr, 0.28, seed), sr, "tight_room", 0.16, seed), sr, 0.94)
 
     if kind == "slap_punch":
         burst = bandpass(noise(n, "white", rng, seed), sr, 1850.0, 0.8) * np.exp(-t / 0.025)
@@ -2045,23 +2058,25 @@ def viral_sfx(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
         return _finish(_with_reverb(stereoize(y, sr, 0.35, seed), sr, "tight_room", 0.2, seed), sr, 0.92)
 
     if kind == "thunder_crack":
-        # Multi-bolt sharp leader crack + massive rolling low-end thunder body.
-        crack_raw = highpass(noise(n, "pink", rng, seed), sr, 1100.0) * np.exp(-t / 0.14)
-        crack_raw = np.tanh(crack_raw * 5.0) * 0.45  # tame spikes so rumble stays huge!
-        bolt2_at = min(n - 1, _n(0.11, sr))
+        # Fierce stereo lightning crack + massive rolling mid-low thunder body.
+        crack_hi = highpass(noise(n, "pink", rng, seed), sr, 1400.0) * np.exp(-t / 0.16)
+        crack_mid = bandpass(noise(n, "white", rng, seed + 2), sr, 950.0, 0.65) * np.exp(-t / 0.24)
+        crack_raw = np.tanh((crack_hi * 3.8 + crack_mid * 3.2)) * 0.85
+        bolt2_at = min(n - 1, _n(0.10, sr))
         bolt2 = np.zeros(n, dtype=np.float64)
         b_len = n - bolt2_at
         if b_len > 16:
             tb = np.arange(b_len, dtype=np.float64) / sr
-            bolt2[bolt2_at:] = np.tanh(bandpass(noise(b_len, "white", rng, seed + 4), sr, 1650.0, 0.9) * 4.0) * np.exp(-tb / 0.10) * 0.42
-        rumble = lowpass(noise(n, "brown", rng, seed + 1), sr, 280.0, 0.85) * np.exp(-t / max(dur * 0.85, 0.8))
-        rumble = np.tanh(rumble * 3.5)
-        sub_boom = _sub_thump(sr, dur, 95.0, 32.0, max(dur * 0.55, 0.6), 0.95, 0.11)
-        mod = 0.72 + 0.28 * np.sin(TWO_PI * 2.9 * t + rng.uniform(0, 6))
-        y = (crack_raw + bolt2 + rumble * mod * 1.45 + sub_boom[:n] * 0.85)
-        y = drive(y, 2.2, "tube", asym=0.14, oversample=2, sr=sr)
+            bolt2[bolt2_at:] = np.tanh(bandpass(noise(b_len, "white", rng, seed + 4), sr, 2100.0, 0.75) * 3.8) * np.exp(-tb / 0.13) * 0.78
+        rumble = lowpass(noise(n, "brown", rng, seed + 1), sr, 420.0, 0.75) * np.exp(-t / max(dur * 0.85, 0.8))
+        rumble = np.tanh(rumble * 3.4) * 1.15
+        sub_boom = _sub_thump(sr, dur, 95.0, 34.0, max(dur * 0.55, 0.6), 0.72, 0.10)
+        mod = 0.72 + 0.28 * np.sin(TWO_PI * 3.1 * t + rng.uniform(0, 6))
+        y = crack_raw + bolt2 + rumble * mod + sub_boom[:n]
+        y = np.tanh(y * 1.55) * 0.92
         out = stereoize(y, sr, 0.92, seed)
-        return _finish(_with_reverb(out, sr, "stadium", 0.36, seed), sr, 0.94)
+        out = _with_reverb(out, sr, "stadium", 0.34, seed)
+        return _finish(out, sr, 0.95)
 
     if kind == "radio_tune":
         nz = bandpass(noise(n, "white", rng, seed), sr, 1800.0, 1.5) * 0.45
@@ -2071,14 +2086,9 @@ def viral_sfx(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
         return _finish(stereoize(bandpass(y, sr, 1650.0, 0.9), sr, 0.4, seed), sr, 0.8)
 
     if kind == "power_chord_hit":
-        y = np.zeros((n, 2), dtype=np.float64)
-        for ratio, g in ((1.0, 0.7), (1.498, 0.55), (2.0, 0.4)):
-            y += supersaw(110.0 * ratio, n, sr, voices=5, detune_cents=16.0, stereo=True, seed=seed + int(ratio * 10)) * g
-        y = drive(y, 3.0, "tube", asym=0.18, oversample=2, sr=sr)
-        y = highpass(y, sr, 88.0, 0.8)
-        y = peaking(y, sr, 1550.0, 2.8, 1.2)
-        y = lowpass(y, sr, 3600.0, 0.85) * np.exp(-t / max(dur * 0.55, 0.25))[:, None]
-        return _finish(_with_reverb(y, sr, "stadium", 0.28, seed), sr, 0.92)
+        from ..music.instruments import power_guitar
+        y = power_guitar(110.0, dur, sr, vel=0.95, seed=seed)
+        return _finish(_with_reverb(y, sr, "stadium", 0.26, seed), sr, 0.94)
 
     if kind == "anvil_clang":
         from ..music.instruments import anvil_hit
@@ -2108,22 +2118,24 @@ def viral_sfx(sr: int = SR_DEFAULT, seed: int = 0, dur: float = 0.8, *,
             if ln <= 16:
                 continue
             tl = np.arange(ln, dtype=np.float64) / sr
-            th = np.sin(TWO_PI * np.cumsum(np.geomspace(130.0 * rng.uniform(0.88, 1.12), 40.0, ln)) / sr) * np.exp(-tl / 0.14)
-            gr = bandpass(noise(ln, "brown", rng, seed + i * 11), sr, 520.0, 0.7) * np.exp(-tl / 0.08) * 0.65
-            place(y, pan(th + gr, rng.uniform(-0.7, 0.7)), off)
-        y = drive(y, 1.65, "tube", asym=0.12, oversample=2, sr=sr)
-        return _finish(_with_reverb(y, sr, "stadium", 0.32, seed), sr, 0.94)
+            th = np.sin(TWO_PI * np.cumsum(np.geomspace(135.0 * rng.uniform(0.88, 1.12), 42.0, ln)) / sr) * np.exp(-tl / 0.14)
+            gr = bandpass(noise(ln, "pink", rng, seed + i * 11), sr, 1150.0, 0.7) * np.exp(-tl / 0.075) * 0.92
+            grit = highpass(noise(ln, "white", rng, seed + i * 17), sr, 2800.0) * np.exp(-tl / 0.032) * 0.45
+            place(y, pan(th * 0.9 + gr + grit, rng.uniform(-0.7, 0.7)), off)
+        y = drive(y, 1.4, "tube", asym=0.09, oversample=2, sr=sr)
+        return _finish(_with_reverb(y, sr, "stadium", 0.30, seed), sr, 0.94)
 
     if kind == "fire_roar":
         u = np.clip(t / max(dur, 1e-3), 0, 1)
-        env = np.sin(math.pi * np.clip(u, 0, 1)) ** 0.45
-        low = np.tanh(lowpass(noise(n, "brown", rng, seed), sr, 340.0, 0.7) * 3.8) * 1.1
-        mid = np.tanh(bandpass(noise(n, "pink", rng, seed + 2), sr, 950.0, 0.6) * 2.8) * 0.72
-        crackle = highpass(noise(n, "white", rng, seed + 7), sr, 3800.0) * (rng.random(n) > 0.996).astype(np.float64)
-        crackle = np.tanh(crackle * 2.5) * 0.32
+        env = np.sin(math.pi * np.clip(u, 0, 1)) ** 0.42
+        low = np.tanh(lowpass(noise(n, "brown", rng, seed), sr, 380.0, 0.7) * 3.0) * 0.92
+        mid = np.tanh(bandpass(noise(n, "pink", rng, seed + 2), sr, 1250.0, 0.55) * 2.8) * 0.95
+        crackle = highpass(noise(n, "white", rng, seed + 7), sr, 3600.0) * (rng.random(n) > 0.992).astype(np.float64)
+        crackle = np.tanh(crackle * 3.2) * 0.55
         y = (low + mid + crackle) * env
-        y = drive(y, 1.9, "tube", asym=0.14, oversample=2, sr=sr)
-        return _finish(_with_reverb(stereoize(y, sr, 0.85, seed), sr, "hall", 0.25, seed), sr, 0.92)
+        y = highpass(y, sr, 42.0, 0.707)
+        y = np.tanh(y * 1.45) * 0.9
+        return _finish(_with_reverb(stereoize(y, sr, 0.85, seed), sr, "hall", 0.24, seed), sr, 0.82)
 
     return viral_sfx(sr, seed, dur, kind="vine_boom")
 
@@ -2493,7 +2505,7 @@ def generate_sfx(name: str, seed: int = 0, duration: float | None = None,
     audio = as_stereo(np.asarray(audio, dtype=np.float64))
     audio *= clamp(intensity, 0.05, 2.0)
     from ..core.fx import limit_true_peak
-    if peak(audio) > 0.86:
+    if peak(audio) > 0.72:
         audio = limit_true_peak(audio, sr, ceiling_db=-1.0, oversample=4)
         from ..core.util import db_to_lin
         from ..render.export import true_peak_db
