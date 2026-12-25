@@ -130,7 +130,7 @@ def subtractive(freq: float, dur: float, sr: int = SR_DEFAULT, *,
         env = adsr(n, sr, *amp_env)
         y = y * env
         if saturation > 0:
-            y = drive(y, saturation, "tanh")
+            y = drive(y, saturation, "tanh", oversample=2, sr=sr)
         layers.append(y)
     if stereo:
         out = np.stack(layers[:2], axis=1) if len(layers) >= 2 else stereoize(layers[0], sr, 0.8, seed)
@@ -298,6 +298,8 @@ _VOWELS = {
     "u": ((325, 70, 1.0), (700, 80, 0.5), (2700, 150, 0.25)),
     "ah": ((750, 90, 1.0), (1150, 100, 0.6), (2900, 140, 0.3)),
     "oo": ((320, 80, 1.0), (800, 90, 0.55), (2600, 150, 0.2)),
+    "male_ah": ((620, 110, 1.0), (1050, 120, 0.65), (2350, 160, 0.28)),
+    "war_oh": ((380, 95, 1.0), (740, 110, 0.72), (2200, 160, 0.26)),
 }
 
 
@@ -513,7 +515,7 @@ def kick(sr: int = SR_DEFAULT, dur: float = 0.45, *, f0: float = 175.0, f1: floa
         k_len = min(n, samples(0.025, sr))
         body[:k_len] += 0.22 * click * np.sin(TWO_PI * 240.0 * t[:k_len]) * np.exp(-t[:k_len] / 0.007)
     if saturation > 0:
-        body = drive(body, 1.0 + saturation * 0.85, "tube", asym=0.12)
+        body = drive(body, 1.0 + saturation * 0.85, "tube", asym=0.12, oversample=2, sr=sr)
     return normalize(body, 0.95)
 
 
@@ -539,7 +541,7 @@ def snare(sr: int = SR_DEFAULT, dur: float = 0.28, *, tone: float = 190.0,
         s = highpass(rng.standard_normal(s_len), sr, 3200)
         s *= np.exp(-np.arange(s_len) / max(s_len / 4.0, 1.0))
         y[:s_len] += s * snap * 0.65
-    y = drive(y, 1.35, "tube", asym=0.1)
+    y = drive(y, 1.35, "tube", asym=0.1, oversample=2, sr=sr)
     y *= adsr(n, sr, 0.0004, 0.01, 1.0, min(0.04, dur * 0.2))
     return normalize(y, 0.88)
 
@@ -593,7 +595,7 @@ def clap(sr: int = SR_DEFAULT, dur: float = 0.3, *, bursts: int = 4,
     tail = rng.standard_normal(n)
     tail = bandpass(tail, sr, 1450 + 700 * brightness, 0.65) * np.exp(-t / max(decay * 2.2, 1e-3))
     y += tail * 0.38
-    y = drive(y, 1.25, "tanh")
+    y = drive(y, 1.25, "tanh", oversample=2, sr=sr)
     y *= adsr(n, sr, 0.0004, 0.01, 1.0, min(0.05, dur * 0.2))
     return normalize(y, 0.82)
 
@@ -674,7 +676,7 @@ def kick808(sr: int = SR_DEFAULT, dur: float = 0.8, *, f0: float = 95.0, f1: flo
     ph = np.cumsum(f) / sr
     # Fundamental + subtle 2nd harmonic warmth so tiny speakers still translate the bassline.
     y = (np.sin(TWO_PI * ph) + 0.14 * np.sin(TWO_PI * ph * 2.0)) * np.exp(-t / max(decay, 1e-3))
-    y = drive(y, 1.0 + drive_amount * 0.9, "tube", asym=0.16)
+    y = drive(y, 1.0 + drive_amount * 0.9, "tube", asym=0.16, oversample=2, sr=sr)
     y = lowpass(y, sr, 420.0, 0.7)
     return normalize(y * adsr(n, sr, 0.001, 0.01, 1.0, min(0.06, dur * 0.2)), 0.95)
 

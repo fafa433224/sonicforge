@@ -243,7 +243,9 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
     mood_key = (mood or "").strip().lower().replace(" ", "_").replace("-", "_")
     mood_spec = resolve_mood(mood_key)
 
-    scale_name = resolve_scale(scale or mood_spec.get("scale") or profile["scale"])
+    scale_name = resolve_scale(
+        scale or (profile["scale"] if profile.get("lock_scale") else (mood_spec.get("scale") or profile["scale"]))
+    )
     root_pc = _parse_key(key)
     if root_pc is None:
         # Weighted common keys; darker moods bias toward flatter keys.
@@ -368,17 +370,18 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
         "hip_hop", "future_bass", "hyperpop", "jersey_club", "uk_garage",
         "amapiano", "tech_review", "fitness_hype", "luxury_fashion", "corporate_tech",
     }
-    if genre_key in {"epic_trailer", "cinematic_score", "boss_battle", "horror_trailer"}:
-        fx.append({"at": 0.0, "name": "braam", "gain": 0.32, "params": {"dur": 2.4}})
+    if genre_key in {"epic_trailer", "cinematic_score", "boss_battle", "horror_trailer", "mass_action"}:
+        fx.append({"at": 0.0, "name": "braam" if genre_key != "mass_action" else "war_horn_blast",
+                   "gain": 0.34, "params": {"dur": 2.5}})
     for boundary, name in ((0.25, "main"), (0.625, "main_2")):
         at = boundary * total_sec
-        if electronic or genre_key in {"anime_hype", "motivational", "epic_trailer", "boss_battle"}:
-            fx.append({"at": max(0.0, at - 1.4), "name": "riser",
+        if electronic or genre_key in {"anime_hype", "motivational", "epic_trailer", "boss_battle", "mass_action"}:
+            fx.append({"at": max(0.0, at - 1.4), "name": "riser_tension" if genre_key == "mass_action" else "riser",
                        "gain": 0.28, "params": {"dur": 1.4}})
-        fx.append({"at": at, "name": "impact" if not electronic else "impact_soft",
-                   "gain": 0.24, "params": {"dur": 0.9}})
-    if electronic:
-        fx.append({"at": 0.625 * total_sec, "name": "sub_drop", "gain": 0.22,
+        fx.append({"at": at, "name": "impact_deep" if genre_key == "mass_action" else ("impact" if not electronic else "impact_soft"),
+                   "gain": 0.26 if genre_key == "mass_action" else 0.24, "params": {"dur": 0.9}})
+    if electronic or genre_key == "mass_action":
+        fx.append({"at": 0.625 * total_sec, "name": "sub_drop", "gain": 0.24,
                    "params": {"dur": 1.6}})
     if genre_key in {"horror", "true_crime", "horror_trailer"}:
         fx.append({"at": 0.0, "name": "sting", "gain": 0.24, "params": {"dur": 1.4}})
@@ -393,7 +396,7 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
         master.setdefault("macro_filter", True)
     if genre_key in {
         "phonk", "brazilian_phonk", "meme_phonk", "future_bass", "hyperpop",
-        "jersey_club", "fitness_hype", "trap", "drill",
+        "jersey_club", "fitness_hype", "trap", "drill", "mass_action",
     }:
         if duration >= 10.0:
             master.setdefault("pre_drop_breath", True)

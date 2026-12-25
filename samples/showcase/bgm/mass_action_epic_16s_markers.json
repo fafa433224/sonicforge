@@ -1,0 +1,105 @@
+{
+  "title": "Epic Mass Action Cue in D Phrygian Dominant",
+  "bpm": 95.061,
+  "duration": 16.0,
+  "bars": 7,
+  "genre": "mass_action",
+  "mood": "epic",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "intro"
+    },
+    {
+      "time": 0.0,
+      "type": "fx",
+      "label": "war_horn_blast"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 2.2091,
+      "type": "section",
+      "label": "build"
+    },
+    {
+      "time": 2.5247,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 3.0182,
+      "type": "fx",
+      "label": "riser_tension"
+    },
+    {
+      "time": 4.4182,
+      "type": "drop",
+      "label": "main"
+    },
+    {
+      "time": 4.4182,
+      "type": "fx",
+      "label": "impact_deep"
+    },
+    {
+      "time": 5.0494,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 7.5741,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 8.8365,
+      "type": "section",
+      "label": "break"
+    },
+    {
+      "time": 9.6456,
+      "type": "fx",
+      "label": "riser_tension"
+    },
+    {
+      "time": 10.0988,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 11.0456,
+      "type": "drop",
+      "label": "main_2"
+    },
+    {
+      "time": 11.0456,
+      "type": "fx",
+      "label": "impact_deep"
+    },
+    {
+      "time": 11.0456,
+      "type": "fx",
+      "label": "sub_drop"
+    },
+    {
+      "time": 12.6235,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 15.1482,
+      "type": "bar",
+      "label": "bar_7"
+    },
+    {
+      "time": 15.4638,
+      "type": "section",
+      "label": "outro"
+    }
+  ]
+}

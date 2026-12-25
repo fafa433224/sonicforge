@@ -26,6 +26,7 @@ from ..core.dsp import (
     lfo,
     noise,
     peaking,
+    pulse,
     saw,
     sine,
     smoothstep,
@@ -122,7 +123,7 @@ def sub_bass(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.8,
     y += 0.22 * np.sin(TWO_PI * np.cumsum(f * 2.0) / sr) * (0.5 + 0.5 * vel)
     y += 0.14 * saw(f * 0.5, n, sr, 0.1)
     y = lowpass(y, sr, 180 + 120 * vel, 0.7)
-    y = drive(y, 0.9 + 0.5 * vel, "tanh")
+    y = drive(y, 0.9 + 0.5 * vel, "tanh", oversample=2, sr=sr)
     y *= _env(n, sr, 0.004, 0.05, 0.9, 0.06)
     return normalize(y, 0.75) * vel
 
@@ -135,7 +136,7 @@ def saw_bass(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.8,
     fc_top = clamp((800 + 2400 * vel) * (freq / 82.0), 320, 6500)
     fc_bot = clamp(240 + 480 * (freq / 82.0), 160, 1800)
     y = sweep_filter(y, sr, fc_top, fc_bot, "lowpass", 1.15, block=192)
-    y = drive(y, 0.7 + 0.6 * vel, "tanh")
+    y = drive(y, 0.7 + 0.6 * vel, "tanh", oversample=2, sr=sr)
     y *= _env(n, sr, 0.003, 0.09, 0.72, 0.05)
     return normalize(y, 0.72) * vel
 
@@ -147,7 +148,7 @@ def reese_bass(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.8,
     y += sine(freq * 0.5, n, sr)[:, None] * 0.42
     cutoff = clamp(520 + 650 * vel, 280, 1800)
     y = cascade_filter(y, sr, "lowpass", cutoff, Q=1.1, stages=2)
-    y = drive(y, 0.6 + 0.5 * vel, "tanh")
+    y = drive(y, 0.6 + 0.5 * vel, "tanh", oversample=2, sr=sr)
     y = chorus(y, sr, 0.35, 2.2, 0.32, 2, seed)
     y *= adsr(n, sr, 0.01, 0.12, 0.82, min(0.08, dur * 0.3))[:, None]
     return normalize(y, 0.72) * vel
@@ -185,7 +186,7 @@ def log_drum(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.85,
     body = np.sin(TWO_PI * np.cumsum(f_inst) / sr + mod * 0.65)
     knock = np.sin(TWO_PI * np.cumsum(f_inst * 3.0) / sr) * np.exp(-t / 0.018) * 0.25
     y = (body + knock) * np.exp(-t / max(0.14, min(dur * 0.65, 0.42)))
-    y = drive(lowpass(y, sr, 900 + 600 * vel, 0.8), 1.15, "tanh")
+    y = drive(lowpass(y, sr, 900 + 600 * vel, 0.8), 1.15, "tanh", oversample=2, sr=sr)
     y *= _env(n, sr, 0.002, 0.08, 0.4, 0.06)
     return normalize(y, 0.8) * vel
 
@@ -196,7 +197,7 @@ def saw_pad(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.6,
     y = supersaw(freq, n, sr, voices=7, detune_cents=16.0, stereo=True, mix_center=0.5, seed=seed)
     cutoff = clamp(900 + 1800 * vel, 600, 4200)
     y = cascade_filter(y, sr, "lowpass", cutoff, Q=0.75, stages=2)
-    y = drive(y, 0.35, "tanh")
+    y = drive(y, 0.35, "tanh", oversample=2, sr=sr)
     y *= _env(n, sr, 0.32, 0.28, 0.82, 0.48)[:, None]
     y = chorus(y, sr, 0.28, 2.8, 0.22, 2, seed)
     return normalize(y, 0.72) * vel
@@ -204,19 +205,31 @@ def saw_pad(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.6,
 
 def string_pad(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.6,
                seed: int = 0, **_) -> np.ndarray:
+    """Warm orchestral string ensemble with wood/bridge formants and bow swell."""
     n = _note_n(dur, sr)
-    y = supersaw(freq, n, sr, voices=7, detune_cents=12.0, stereo=True, mix_center=0.45, seed=seed)
+    t = np.arange(n, dtype=np.float64) / sr
+    # Gentle staggered ensemble vibrato & bow drift instead of static pitches.
+    vib_l = 1.0 + 0.0024 * np.clip((t - 0.14) / 0.35, 0.0, 1.0) * np.sin(TWO_PI * 5.2 * t + (seed % 5) * 0.7)
+    vib_r = 1.0 + 0.0022 * np.clip((t - 0.18) / 0.38, 0.0, 1.0) * np.sin(TWO_PI * 5.6 * t + 1.3 + (seed % 7) * 0.5)
+    y_l = supersaw(freq * vib_l, n, sr, voices=5, detune_cents=13.5, stereo=False, mix_center=0.4, seed=seed)
+    y_r = supersaw(freq * vib_r, n, sr, voices=5, detune_cents=13.5, stereo=False, mix_center=0.4, seed=seed + 31)
+    y = np.stack([y_l, y_r], axis=1)
+    # Cello / viola / violin wooden body & bridge resonances.
+    y = peaking(y, sr, 230.0, 2.6, 1.0)
+    y = peaking(y, sr, 540.0, 2.8, 1.2)
+    y = peaking(y, sr, 2250.0, 2.2, 1.5)
     rng = make_rng(seed, "bow-air")
     air_n = np.stack([
-        bandpass(rng.standard_normal(n), sr, 3200, 0.8),
-        bandpass(rng.standard_normal(n), sr, 3400, 0.8),
-    ], axis=1) * 0.045
+        bandpass(rng.standard_normal(n), sr, 3100, 0.9),
+        bandpass(rng.standard_normal(n), sr, 3450, 0.9),
+    ], axis=1) * (0.04 + 0.03 * vel)
     y = y + air_n
-    cutoff = clamp(2400 + 3600 * vel, 1800, 7500)
+    cutoff = clamp(2000 + 3400 * vel, 1600, 6800)
     y = lowpass(y, sr, cutoff, 0.65)
-    y = chorus(y, sr, 0.25, 3.6, 0.26, 2, seed)
-    y *= _env(n, sr, 0.26, 0.22, 0.85, 0.52)[:, None]
-    return normalize(y, 0.7) * vel
+    y = chorus(y, sr, 0.24, 3.2, 0.24, 2, seed)
+    # Expressive delayed bow swell.
+    y *= _env(n, sr, 0.28, 0.26, 0.86, 0.55)[:, None]
+    return normalize(y, 0.72) * vel
 
 
 def supersaw_chord(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.7,
@@ -228,32 +241,57 @@ def supersaw_chord(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0
     fc_lo = clamp(1100 + 900 * vel, 800, 3200)
     fc_hi = clamp(4200 + 5500 * vel, 2800, 12000)
     y = sweep_filter(y, sr, fc_hi, fc_lo, "lowpass", 0.85, block=192)
-    y = drive(y, 0.45, "tanh")
+    y = drive(y, 0.45, "tanh", oversample=2, sr=sr)
     y *= _env(n, sr, 0.008, 0.16, 0.78, 0.24)[:, None]
     return normalize(y, 0.72) * vel
 
 
 def choir(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.55,
-          seed: int = 0, **_) -> np.ndarray:
-    vowels = ("a", "e", "i", "o", "u", "ah")
-    v = vowels[seed % len(vowels)]
-    y = formant_voice(freq, dur, sr, vowel=v, breath=0.09, vibrato=10.5,
-                      amp_env=(0.24, 0.3, 0.82, 0.52), seed=seed)
-    y = stereoize(y, sr, 0.82, seed)
-    return y * vel
+          seed: int = 0, vowel: str = "ah", **_) -> np.ndarray:
+    """Cohesive orchestral choir section holding a steady formant vowel."""
+    v = vowel if vowel in ("a", "e", "i", "o", "u", "ah", "oo", "male_ah", "war_oh") else "ah"
+    # Layer 3 subtly detuned singers with staggered vibrato for ensemble depth.
+    y1 = formant_voice(freq * (2.0 ** (-4.0 / 1200.0)), dur, sr, vowel=v, breath=0.075,
+                       vibrato=9.5, amp_env=(0.24, 0.3, 0.82, 0.52), seed=seed)
+    y2 = formant_voice(freq * (2.0 ** (4.5 / 1200.0)), dur, sr, vowel=v, breath=0.065,
+                       vibrato=11.0, amp_env=(0.28, 0.3, 0.80, 0.52), seed=seed + 17)
+    y = np.stack([y1 * 0.78 + y2 * 0.45, y2 * 0.78 + y1 * 0.45], axis=1)
+    y = peaking(y, sr, 280.0, 2.0, 1.0)
+    y = peaking(y, sr, 2600.0, -1.5, 1.3)
+    y = stereo_width(y, 1.2)
+    return normalize(y, 0.72) * vel
 
 
 def brass(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.7,
           seed: int = 0, **_) -> np.ndarray:
+    """Expressive orchestral brass with lip-buzz pitch overshoot, chiff, and bell formants."""
     n = _note_n(dur, sr)
-    y = supersaw(freq, n, sr, voices=5, detune_cents=9.0, stereo=True, mix_center=0.6, seed=seed)
-    fc_start = 420.0 + 300.0 * vel
-    fc_end = clamp(2400.0 + 3400.0 * vel, 1800.0, 9000.0)
-    y = sweep_filter(y, sr, fc_start, fc_end, "lowpass", 1.15, block=192)
-    y = drive(y, 0.55 + 0.4 * vel, "tanh")
-    y *= _env(n, sr, 0.032, 0.1, 0.78, 0.18)[:, None]
-    y = chorus(y, sr, 0.35, 2.0, 0.18, 2, seed)
-    return normalize(y, 0.75) * vel
+    t = np.arange(n, dtype=np.float64) / sr
+    # Characteristic brass attack: lip pitch starts slightly sharp (+20 cents) and settles.
+    cents_env = 22.0 * np.exp(-t / 0.026)
+    f_arr = float(freq) * (2.0 ** (cents_env / 1200.0))
+    y = supersaw(f_arr, n, sr, voices=5, detune_cents=9.5, stereo=True, mix_center=0.62, seed=seed)
+    # Add brassy second-harmonic/octave body on lower notes for orchestral heft.
+    if freq < 320.0:
+        y += saw(f_arr * 0.5, n, sr, 0.12)[:, None] * 0.24
+    # Breath chiff transient on attack.
+    rng = make_rng(seed, "brass-chiff")
+    cn = min(n, samples(0.045, sr))
+    if cn > 8:
+        chiff = bandpass(rng.standard_normal(cn), sr, clamp(freq * 4.5, 950.0, 2800.0), 1.4)
+        chiff *= np.exp(-np.arange(cn) / max(cn / 3.5, 1.0)) * (0.14 + 0.16 * vel)
+        y[:cn] += chiff[:, None]
+    fc_start = clamp(320.0 + 260.0 * vel, 220.0, 1400.0)
+    fc_end = clamp(1800.0 + 3600.0 * vel, 1200.0, 8200.0)
+    y = sweep_filter(y, sr, fc_start, fc_end, "lowpass", 1.25, block=160)
+    # Horn bell formant peaks (warmth + bark + brilliance).
+    y = peaking(y, sr, 520.0, 3.0, 1.1)
+    y = peaking(y, sr, 1180.0, 2.8, 1.3)
+    y = peaking(y, sr, 2350.0, 1.8, 1.4)
+    y = drive(y, 1.1 + 0.7 * vel, "tube", asym=0.14, oversample=2, sr=sr)
+    y *= _env(n, sr, 0.026, 0.11, 0.80, 0.20)[:, None]
+    y = chorus(y, sr, 0.30, 1.9, 0.15, 2, seed)
+    return normalize(y, 0.78) * vel
 
 
 def lead_saw(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.7,
@@ -262,7 +300,7 @@ def lead_saw(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.7,
     y = supersaw(freq, n, sr, voices=5, detune_cents=11.0, stereo=True, mix_center=0.62, seed=seed)
     fc = clamp(1800 + 3400 * vel, 1200, 9000)
     y = lowpass(y, sr, fc, 1.15)
-    y = drive(y, 0.45 + 0.35 * vel, "tanh")
+    y = drive(y, 0.45 + 0.35 * vel, "tanh", oversample=2, sr=sr)
     y *= _env(n, sr, 0.005, 0.09, 0.74, 0.15)[:, None]
     y = chorus(y, sr, 0.42, 2.2, 0.22, 2, seed)
     return normalize(y, 0.72) * vel
@@ -275,7 +313,7 @@ def supersaw_lead(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.
     y = supersaw(freq, n, sr, voices=7, detune_cents=18.0, stereo=True, mix_center=0.55, seed=seed)
     y = highpass(y, sr, 200.0, 0.7)
     y = lowpass(y, sr, clamp(4200 + 6000 * vel, 3000, 14000), 0.9)
-    y = drive(y, 0.5 + 0.35 * vel, "tanh")
+    y = drive(y, 0.5 + 0.35 * vel, "tanh", oversample=2, sr=sr)
     y *= _env(n, sr, 0.004, 0.08, 0.78, 0.16)[:, None]
     return normalize(y, 0.74) * vel
 
@@ -362,15 +400,24 @@ def music_box(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.6,
 
 def piano(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.7,
           seed: int = 0, **_) -> np.ndarray:
+    """Acoustic grand-style piano: trichord detune, pitch-dependent decay, soundboard EQ."""
     n = _note_n(dur, sr)
-    y = additive(freq, dur, sr, harmonics=28, rolloff=1.28 - 0.32 * vel,
-                  inharmonicity=0.00035, harmonic_damp=1.2,
-                  amp_env=(0.002, 0.35, 0.35, 0.45), vibrato=0.0, seed=seed)
+    # Lower notes ring much longer and have richer harmonic sustain than high treble notes.
+    damp = clamp(0.6 + 1.8 * (freq / 440.0), 0.55, 4.2)
+    y_a = additive(freq, dur, sr, harmonics=28, rolloff=1.28 - 0.34 * vel,
+                   inharmonicity=0.00038, harmonic_damp=damp,
+                   amp_env=(0.0018, 0.42, 0.28, 0.55), vibrato=0.0, seed=seed)
+    y_b = additive(freq * (2.0 ** (1.8 / 1200.0)), dur, sr, harmonics=20,
+                   rolloff=1.35 - 0.30 * vel, inharmonicity=0.00038, harmonic_damp=damp * 1.1,
+                   amp_env=(0.0022, 0.40, 0.25, 0.55), vibrato=0.0, seed=seed + 13)
+    y = y_a * 0.72 + y_b * 0.38
+    y = peaking(y, sr, 185.0, 2.4, 0.9)
+    y = peaking(y, sr, 1150.0, 1.8, 1.2)
     rng = make_rng(seed, "hammer")
-    h = highpass(rng.standard_normal(min(n, samples(0.012, sr))), sr, 2200)
+    h = bandpass(rng.standard_normal(min(n, samples(0.014, sr))), sr, 2400.0, 1.0)
     h *= np.exp(-np.arange(len(h)) / max(len(h) / 4, 1))
-    y[: len(h)] += h * (0.05 + 0.08 * vel)
-    return normalize(y, 0.75) * vel
+    y[: len(h)] += h * (0.06 + 0.11 * vel)
+    return normalize(y, 0.76) * vel
 
 
 def fm_ep(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.65,
@@ -430,21 +477,30 @@ def flute(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.6,
 
 
 def violin(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.6,
-           seed: int = 0, **_) -> np.ndarray:
-    """Expressive bowed solo violin with delayed vibrato and warm rosin body."""
+           seed: int = 0, glide_from: float | None = None, **_) -> np.ndarray:
+    """Expressive bowed solo violin with portamento, delayed vibrato, and wood body."""
     n = _note_n(dur, sr)
     t = np.arange(n, dtype=np.float64) / sr
-    vib_delay = np.clip((t - 0.08) / 0.22, 0.0, 1.0)
-    f_mod = freq * 2.0 ** ((12.0 * vib_delay * np.sin(TWO_PI * 5.6 * t)) / 1200.0)
-    y = saw(f_mod, n, sr, 0.1) * 0.72 + saw(f_mod * 1.003, n, sr, 0.4) * 0.28
-    # Violin body formant EQ
-    y = peaking(y, sr, 500.0, 3.0, 1.2)
-    y = peaking(y, sr, 2400.0, 2.5, 1.4)
-    y = lowpass(y, sr, clamp(2800 + 3200 * vel, 2000, 7500), 0.7)
+    if glide_from and glide_from > 0:
+        g_n = min(n, samples(0.09, sr))
+        f_base = np.full(n, float(freq), dtype=np.float64)
+        f_base[:g_n] = np.geomspace(max(float(glide_from), 40.0), float(freq), g_n)
+    else:
+        f_base = np.full(n, float(freq), dtype=np.float64)
+    vib_delay = np.clip((t - 0.07) / 0.22, 0.0, 1.0)
+    f_mod = f_base * 2.0 ** ((14.0 * vib_delay * np.sin(TWO_PI * 5.7 * t)) / 1200.0)
+    # Blend saw + slight triangle for warmer bowed core without digital buzz.
+    y = saw(f_mod, n, sr, 0.1) * 0.56 + saw(f_mod * 1.0028, n, sr, 0.4) * 0.24 + triangle(f_mod, n, sr) * 0.28
+    # Violin body resonance formants (air/wood/bridge).
+    y = peaking(y, sr, 285.0, 2.5, 1.1)
+    y = peaking(y, sr, 520.0, 3.2, 1.2)
+    y = peaking(y, sr, 2350.0, 2.8, 1.5)
+    y = lowpass(y, sr, clamp(2600 + 3000 * vel, 1900, 6800), 0.72)
+    y = drive(y, 0.9, "tube", asym=0.06, oversample=2, sr=sr)
     rng = make_rng(seed, "violin-bow")
-    bow = bandpass(rng.standard_normal(n), sr, 3800, 1.1) * 0.055
-    y = (y + bow) * _env(n, sr, 0.09, 0.15, 0.84, 0.26)
-    return normalize(y, 0.68) * vel
+    bow = bandpass(rng.standard_normal(n), sr, 3600, 1.2) * (0.045 + 0.025 * vel)
+    y = (y + bow) * _env(n, sr, 0.095, 0.16, 0.85, 0.28)
+    return normalize(y, 0.70) * vel
 
 
 def pizzicato(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.7,
@@ -571,6 +627,201 @@ def choir_pad(freq: float, dur: float, sr: int, vel: float = 0.65, seed: int = 0
     return (out * env[:, None] * vel * 0.95).astype(np.float32)
 
 
+def war_choir(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.8,
+              seed: int = 0, **_) -> np.ndarray:
+    """Brooding deep male bass/baritone unison war choir for mass-action cinema."""
+    n = _note_n(dur, sr)
+    f_low = max(float(freq), 55.0)
+    if f_low > 220.0:
+        f_low *= 0.5
+    layers = [
+        (f_low, "war_oh", 1.0, -5.0, seed),
+        (f_low, "male_ah", 0.78, 5.5, seed + 11),
+        (f_low * 1.498, "war_oh", 0.34, 3.0, seed + 23),
+        (f_low * 2.0, "male_ah", 0.42, -7.0, seed + 37),
+    ]
+    acc_l = np.zeros(n, dtype=np.float64)
+    acc_r = np.zeros(n, dtype=np.float64)
+    for i, (f0, vw, gain, cents, sd) in enumerate(layers):
+        v = formant_voice(f0 * (2.0 ** (cents / 1200.0)), dur, sr, vowel=vw,
+                          breath=0.095, vibrato=8.0 + i * 1.2,
+                          amp_env=(min(0.18, dur * 0.25), 0.24, 0.86, min(0.45, dur * 0.38)),
+                          seed=sd)
+        v = v[:n] if len(v) >= n else np.pad(v, (0, n - len(v)))
+        pan_l = 0.88 if i % 2 == 0 else 0.52
+        pan_r = 0.52 if i % 2 == 0 else 0.88
+        acc_l += v * gain * pan_l
+        acc_r += v * gain * pan_r
+    y = np.stack([acc_l, acc_r], axis=1)
+    y = peaking(y, sr, 180.0, 3.2, 0.9)
+    y = peaking(y, sr, 680.0, 2.5, 1.1)
+    y = lowpass(y, sr, 3600.0 + 1800.0 * vel, 0.75)
+    y = drive(y, 1.1 + 0.4 * vel, "tube", asym=0.1, oversample=2, sr=sr)
+    return normalize(y, 0.80) * vel
+
+
+def war_horn(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.85,
+             seed: int = 0, **_) -> np.ndarray:
+    """Colossal low cinematic brass / tuba / braam war horn for mass drops."""
+    n = _note_n(dur, sr)
+    t = np.arange(n, dtype=np.float64) / sr
+    f_root = max(float(freq), 32.0)
+    if f_root > 165.0:
+        f_root *= 0.5
+    # Snarling brass attack lip overshoot.
+    f_arr = f_root * (2.0 ** ((28.0 * np.exp(-t / 0.045)) / 1200.0))
+    y = supersaw(f_arr, n, sr, voices=5, detune_cents=16.0, stereo=True, mix_center=0.58, seed=seed) * 0.75
+    y += supersaw(f_arr * 2.0, n, sr, voices=5, detune_cents=18.0, stereo=True, mix_center=0.5, seed=seed + 13) * 0.52
+    y += saw(f_arr * 3.0, n, sr, 0.2)[:, None] * 0.18
+    sub = np.sin(TWO_PI * np.cumsum(f_arr) / sr) * 0.65
+    y += sub[:, None]
+    y = sweep_filter(y, sr, 240.0, clamp(1600.0 + 2600.0 * vel, 1200.0, 5400.0), "lowpass", 1.35, block=160)
+    y = peaking(y, sr, 360.0, 3.2, 1.0)
+    y = peaking(y, sr, 1080.0, 3.0, 1.2)
+    y = drive(y, 1.85 + 0.9 * vel, "tube", asym=0.16, oversample=2, sr=sr)
+    env = _env(n, sr, min(0.06, dur * 0.18), 0.22, 0.80, min(0.55, dur * 0.42))
+    return normalize(y * env[:, None], 0.86) * vel
+
+
+def dhol(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.85,
+         seed: int = 0, **_) -> np.ndarray:
+    """South-Indian mass double-headed dhol barrel drum (dagga boom + tilli crack)."""
+    n = _note_n(dur, sr)
+    t = np.arange(n, dtype=np.float64) / sr
+    rng = make_rng(seed, "dhol")
+    f_dagga = clamp(float(freq), 52.0, 120.0)
+    f_env = f_dagga + f_dagga * 1.65 * np.exp(-t / 0.028)
+    ph = TWO_PI * np.cumsum(f_env) / sr
+    boom = (np.sin(ph) + 0.28 * np.sin(ph * 1.54)) * np.exp(-t / max(0.16, min(dur * 0.72, 0.34)))
+    # High taut tilli stick slap.
+    tilli_f = 340.0 + 260.0 * np.exp(-t / 0.014)
+    tilli_tone = np.sin(TWO_PI * np.cumsum(tilli_f) / sr) * np.exp(-t / 0.048) * 0.38
+    slap_n = min(n, samples(0.032, sr))
+    slap = bandpass(rng.standard_normal(slap_n), sr, 1850.0, 1.1) * np.exp(-np.arange(slap_n) / max(slap_n / 4.2, 1.0)) * 0.62
+    y = boom * 0.92 + tilli_tone
+    y[:slap_n] += slap
+    y = peaking(y, sr, 95.0, 3.0, 1.0)
+    y = drive(y, 1.5 + 0.55 * vel, "tube", asym=0.14, oversample=2, sr=sr)
+    return normalize(y * adsr(n, sr, 0.0005, 0.01, 1.0, min(0.05, dur * 0.25)), 0.92) * vel
+
+
+def taiko_hit(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.85,
+              seed: int = 0, **_) -> np.ndarray:
+    """Colossal orchestral war taiko boom with deep skin resonance & wooden rim crack."""
+    n = _note_n(dur, sr)
+    t = np.arange(n, dtype=np.float64) / sr
+    rng = make_rng(seed, "taiko")
+    f_end = clamp(float(freq), 42.0, 88.0)
+    f_env = f_end + f_end * 2.1 * np.exp(-t / 0.038)
+    ph = TWO_PI * np.cumsum(f_env) / sr
+    body = (np.sin(ph) + 0.32 * np.sin(ph * 1.48) + 0.14 * np.sin(ph * 2.02)) * np.exp(-t / max(0.32, min(dur * 0.8, 0.68)))
+    wood_n = min(n, samples(0.025, sr))
+    crack = bandpass(rng.standard_normal(wood_n), sr, 980.0, 1.2) * np.exp(-np.arange(wood_n) / max(wood_n / 3.8, 1.0)) * 0.55
+    y = body
+    y[:wood_n] += crack
+    y = drive(y, 1.4 + 0.5 * vel, "tube", asym=0.12, oversample=2, sr=sr)
+    return normalize(y * adsr(n, sr, 0.0008, 0.01, 1.0, min(0.08, dur * 0.25)), 0.94) * vel
+
+
+def anvil_hit(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.8,
+              seed: int = 0, **_) -> np.ndarray:
+    """Goldmine/forge metallic steel anvil clang via inharmonic modal synthesis."""
+    base = clamp(float(freq), 420.0, 1450.0)
+    modes = (
+        (1.0, 0.95, 0.65),
+        (1.63, 0.72, 0.52),
+        (2.38, 0.62, 0.38),
+        (3.41, 0.44, 0.28),
+        (4.82, 0.30, 0.19),
+        (6.74, 0.18, 0.12),
+    )
+    y = modal(base, max(dur, 0.35), sr, modes=modes, decay=0.45, noise=0.32, attack=0.0005, seed=seed)
+    y = peaking(y, sr, clamp(base * 2.2, 1200.0, 4800.0), 3.0, 1.6)
+    y = drive(y, 1.45 + 0.5 * vel, "tube", asym=0.14, oversample=2, sr=sr)
+    y = np.pad(y, (0, max(0, _note_n(dur, sr) - len(y))))[: _note_n(dur, sr)]
+    return normalize(stereoize(y, sr, 0.68, seed), 0.84) * vel
+
+
+def sitar_pluck(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.72,
+                seed: int = 0, glide_from: float | None = None, **_) -> np.ndarray:
+    """South-Indian-inspired resonant plucked string with jawari buzz & meend glide."""
+    n = _note_n(dur, sr)
+    t = np.arange(n, dtype=np.float64) / sr
+    y = karplus(freq, min(max(dur, 0.25), 1.6), sr, decay=1.25,
+                brightness=clamp(0.72 + 0.22 * vel, 0.5, 0.96),
+                body=0.62, pick=0.09, seed=seed)
+    y = np.pad(y, (0, max(0, n - len(y))))[:n]
+    # Jawari bridge shimmer via gentle asymmetric harmonic fold + sympathetic drone ring.
+    y = drive(y, 1.25 + 0.45 * vel, "tube", asym=0.22, oversample=2, sr=sr)
+    symp = 0.10 * np.sin(TWO_PI * freq * 2.0 * t) * np.exp(-t / max(dur * 0.85, 0.2))
+    if glide_from and glide_from > 0:
+        g_env = np.exp(-t / 0.055)
+        symp += 0.14 * np.sin(TWO_PI * np.cumsum(freq + (glide_from - freq) * g_env) / sr) * np.exp(-t / 0.28)
+    y = peaking(y + symp, sr, 1450.0, 3.2, 1.5)
+    y = peaking(y, sr, 3200.0, 2.2, 1.6)
+    return normalize(stereoize(y, sr, 0.58, seed), 0.74) * vel
+
+
+def power_guitar(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.85,
+                 seed: int = 0, **_) -> np.ndarray:
+    """Heavy drop-tuned distorted power chord (root + 5th + octave) with cab EQ."""
+    n = _note_n(dur, sr)
+    t = np.arange(n, dtype=np.float64) / sr
+    f_root = clamp(float(freq), 55.0, 294.0)
+    # Slightly palm-picked Karplus/saw hybrid for authentic heavy mass-action riff bite.
+    stack_l = (
+        saw(f_root, n, sr, 0.0) * 0.75
+        + saw(f_root * 1.4983, n, sr, 0.22) * 0.58
+        + saw(f_root * 2.0, n, sr, 0.47) * 0.42
+    )
+    stack_r = (
+        saw(f_root * 1.004, n, sr, 0.18) * 0.75
+        + saw(f_root * 1.4983 * 0.996, n, sr, 0.41) * 0.58
+        + saw(f_root * 2.0 * 1.003, n, sr, 0.65) * 0.42
+    )
+    y = np.stack([stack_l, stack_r], axis=1)
+    # Pick scrape transient.
+    rng = make_rng(seed, "gtr-pick")
+    pn = min(n, samples(0.014, sr))
+    if pn > 4:
+        pick = bandpass(rng.standard_normal(pn), sr, 2400.0, 1.2) * np.exp(-np.arange(pn) / max(pn / 3.2, 1.0))
+        y[:pn] += pick[:, None] * 0.42
+    y = drive(y, 2.8 + 1.2 * vel, "tube", asym=0.18, oversample=2, sr=sr)
+    # Guitar cabinet simulation: cut mud < 85 Hz, push mid bite, roll fizz > 3.8 kHz.
+    y = highpass(y, sr, 88.0, 0.8)
+    y = peaking(y, sr, 1550.0, 3.0, 1.2)
+    y = lowpass(y, sr, clamp(3200.0 + 1100.0 * vel, 2600.0, 4400.0), 0.9)
+    env = _env(n, sr, 0.004, 0.12, 0.80, min(0.18, dur * 0.25))
+    return normalize(y * env[:, None], 0.82) * vel
+
+
+def nadaswaram_lead(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.78,
+                    seed: int = 0, glide_from: float | None = None, **_) -> np.ndarray:
+    """Expressive reedy double-reed South-Indian lead with gamaka vibrato & nasal formant."""
+    n = _note_n(dur, sr)
+    t = np.arange(n, dtype=np.float64) / sr
+    if glide_from and glide_from > 0:
+        g_n = min(n, samples(0.085, sr))
+        f_base = np.full(n, float(freq), dtype=np.float64)
+        f_base[:g_n] = np.geomspace(max(float(glide_from), 80.0), float(freq), g_n)
+    else:
+        f_base = np.full(n, float(freq), dtype=np.float64)
+    # Expressive ornamental pitch oscillation (gamaka) blooming after attack.
+    gamaka = np.clip((t - 0.05) / 0.16, 0.0, 1.0) * 28.0 * np.sin(TWO_PI * 5.8 * t)
+    f_mod = f_base * (2.0 ** (gamaka / 1200.0))
+    y = saw(f_mod, n, sr, 0.0) * 0.65 + pulse(f_mod, n, sr, 0.32, 0.25) * 0.45
+    # Nasal double-reed formant peaks.
+    y = peaking(y, sr, 950.0, 4.2, 2.0)
+    y = peaking(y, sr, 2150.0, 3.8, 1.8)
+    y = highpass(y, sr, 280.0, 0.7)
+    y = lowpass(y, sr, clamp(4200.0 + 2200.0 * vel, 3200.0, 6800.0), 0.85)
+    y = drive(y, 1.2 + 0.4 * vel, "tube", asym=0.14, oversample=2, sr=sr)
+    rng = make_rng(seed, "reed-air")
+    reed_n = bandpass(rng.standard_normal(n), sr, 2100.0, 1.6) * 0.045
+    env = _env(n, sr, 0.032, 0.10, 0.86, min(0.18, dur * 0.25))
+    return normalize(stereoize((y + reed_n) * env, sr, 0.45, seed), 0.74) * vel
+
+
 # --------------------------------------------------------------------------------------
 # Instrument registry
 # --------------------------------------------------------------------------------------
@@ -587,16 +838,20 @@ INSTRUMENTS: dict[str, Callable] = {
     "supersaw_chord": supersaw_chord,
     "choir": choir,
     "choir_pad": choir_pad,
+    "war_choir": war_choir,
     "brass": brass,
+    "war_horn": war_horn,
     "lead_saw": lead_saw,
     "supersaw_lead": supersaw_lead,
     "reese_lead": reese_lead,
     "lead_square": lead_square,
+    "nadaswaram_lead": nadaswaram_lead,
     "phonk_cowbell": phonk_cowbell,
     "trap_bell": trap_bell,
     "pluck": pluck,
     "pluck_synth": pluck_synth,
     "fm_pluck": fm_pluck,
+    "sitar_pluck": sitar_pluck,
     "marimba": marimba,
     "kalimba": kalimba,
     "music_box": music_box,
@@ -610,8 +865,12 @@ INSTRUMENTS: dict[str, Callable] = {
     "pizzicato": pizzicato,
     "vocal_chop": vocal_chop,
     "guitar": guitar,
+    "power_guitar": power_guitar,
     "harp": harp,
     "timpani": timpani,
+    "dhol": dhol,
+    "taiko_hit": taiko_hit,
+    "anvil_hit": anvil_hit,
     "bell": lambda f, d, sr, vel=0.6, seed=0, **_: bell(f, d, sr, seed=seed) * vel,
     "sub808": _sub808_note,
 }
@@ -619,6 +878,7 @@ INSTRUMENTS: dict[str, Callable] = {
 DRUM_INSTRUMENTS = {
     "kick", "snare", "rim", "hat", "openhat", "clap", "tom_low", "tom_high",
     "cymbal", "crash", "ride", "shaker", "cowbell", "ghost", "808", "sub808",
+    "dhol", "taiko", "anvil", "stomp",
 }
 
 
@@ -660,7 +920,7 @@ def _drum_hit(name: str, sr: int, seed: int, vel: float, dur: float) -> np.ndarr
         t = np.arange(n) / sr
         y = square(540, n, sr) * 0.45 + square(800, n, sr, 0.2) * 0.4
         y = bandpass(y, sr, 1450, 1.7) * np.exp(-t / 0.085)
-        y = drive(y, 2.1, "tanh")
+        y = drive(y, 2.1, "tanh", oversample=2, sr=sr)
         return normalize(y, 0.72) * vel
     if name == "ghost":
         return snare(sr, 0.12, tone=195, noise_amount=0.8, decay=0.06,
@@ -668,6 +928,20 @@ def _drum_hit(name: str, sr: int, seed: int, vel: float, dur: float) -> np.ndarr
     if name in ("808", "sub808"):
         return kick808(sr, min(dur, 1.2), decay=0.45, drive_amount=0.62,
                        seed=seed) * vel
+    if name == "dhol":
+        return dhol(72.0 * rng.uniform(0.95, 1.05), max(dur, 0.35), sr, vel=vel, seed=seed)
+    if name == "taiko":
+        return taiko_hit(54.0 * rng.uniform(0.94, 1.06), max(dur, 0.65), sr, vel=vel, seed=seed)
+    if name == "anvil":
+        hit = anvil_hit(740.0 * rng.uniform(0.96, 1.04), max(dur, 0.55), sr, vel=vel, seed=seed)
+        return hit.mean(axis=1) if hit.ndim == 2 else hit
+    if name == "stomp":
+        n = samples(max(dur, 0.35), sr)
+        t = np.arange(n, dtype=np.float64) / sr
+        th = np.sin(TWO_PI * np.cumsum(np.geomspace(135.0, 42.0, n)) / sr) * np.exp(-t / 0.14)
+        sc = bandpass(rng.standard_normal(n), sr, 680.0, 0.7) * np.exp(-t / 0.055) * 0.55
+        y = drive(th * 0.95 + sc, 1.5, "tube", asym=0.12, oversample=2, sr=sr)
+        return normalize(y, 0.92) * vel
     return kick(sr, 0.4, seed=seed) * vel
 
 
@@ -707,7 +981,9 @@ def render_notes(events: Sequence[Note], sr: int, bpm: float,
             kwargs["glide_from"] = midi_to_freq(ev.midi + ev.glide)
         audio = fn(freq, dur, sr, vel=ev.vel, seed=seed + i * 101, **kwargs)
         placed = _apply_pan_stereo(audio, ev.pan)
-        place(buf, placed * (0.9 + 0.1 * ev.vel), samples(ev.start * spb, sr))
+        # Perceptual dynamic curve (instruments apply linear vel, + 0.35 exp here = vel^1.35 total).
+        dyn = float(clamp(ev.vel, 0.05, 1.0)) ** 0.35
+        place(buf, placed * dyn, samples(ev.start * spb, sr))
     return buf
 
 

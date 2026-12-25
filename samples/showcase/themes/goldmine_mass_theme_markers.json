@@ -1,0 +1,285 @@
+{
+  "title": "Goldmine Mass Action Theme (Original Tribute) in D Phrygian Dominant",
+  "bpm": 90.0,
+  "duration": 92.0,
+  "bars": 34,
+  "genre": "mass_action",
+  "mood": "epic",
+  "markers": [
+    {
+      "time": 0.0,
+      "type": "section",
+      "label": "forge_intro"
+    },
+    {
+      "time": 0.0,
+      "type": "fx",
+      "label": "thunder_crack"
+    },
+    {
+      "time": 0.0,
+      "type": "bar",
+      "label": "bar_1"
+    },
+    {
+      "time": 0.2,
+      "type": "fx",
+      "label": "fire_roar"
+    },
+    {
+      "time": 2.6667,
+      "type": "bar",
+      "label": "bar_2"
+    },
+    {
+      "time": 5.3333,
+      "type": "bar",
+      "label": "bar_3"
+    },
+    {
+      "time": 8.0,
+      "type": "bar",
+      "label": "bar_4"
+    },
+    {
+      "time": 10.6667,
+      "type": "section",
+      "label": "underworld_rise"
+    },
+    {
+      "time": 10.6667,
+      "type": "bar",
+      "label": "bar_5"
+    },
+    {
+      "time": 13.3333,
+      "type": "bar",
+      "label": "bar_6"
+    },
+    {
+      "time": 16.0,
+      "type": "bar",
+      "label": "bar_7"
+    },
+    {
+      "time": 18.6667,
+      "type": "bar",
+      "label": "bar_8"
+    },
+    {
+      "time": 21.3333,
+      "type": "bar",
+      "label": "bar_9"
+    },
+    {
+      "time": 22.4,
+      "type": "fx",
+      "label": "riser_tension"
+    },
+    {
+      "time": 24.0,
+      "type": "bar",
+      "label": "bar_10"
+    },
+    {
+      "time": 26.6667,
+      "type": "drop",
+      "label": "mass_drop_1"
+    },
+    {
+      "time": 26.6667,
+      "type": "fx",
+      "label": "impact_deep"
+    },
+    {
+      "time": 26.6667,
+      "type": "fx",
+      "label": "sub_drop"
+    },
+    {
+      "time": 26.6667,
+      "type": "fx",
+      "label": "war_horn_blast"
+    },
+    {
+      "time": 26.6667,
+      "type": "bar",
+      "label": "bar_11"
+    },
+    {
+      "time": 29.3333,
+      "type": "bar",
+      "label": "bar_12"
+    },
+    {
+      "time": 32.0,
+      "type": "bar",
+      "label": "bar_13"
+    },
+    {
+      "time": 34.6667,
+      "type": "bar",
+      "label": "bar_14"
+    },
+    {
+      "time": 37.3333,
+      "type": "bar",
+      "label": "bar_15"
+    },
+    {
+      "time": 40.0,
+      "type": "bar",
+      "label": "bar_16"
+    },
+    {
+      "time": 42.6667,
+      "type": "bar",
+      "label": "bar_17"
+    },
+    {
+      "time": 45.3333,
+      "type": "bar",
+      "label": "bar_18"
+    },
+    {
+      "time": 48.0,
+      "type": "section",
+      "label": "mythic_break"
+    },
+    {
+      "time": 48.0,
+      "type": "fx",
+      "label": "thunder_crack"
+    },
+    {
+      "time": 48.0,
+      "type": "fx",
+      "label": "fire_roar"
+    },
+    {
+      "time": 48.0,
+      "type": "bar",
+      "label": "bar_19"
+    },
+    {
+      "time": 50.6667,
+      "type": "bar",
+      "label": "bar_20"
+    },
+    {
+      "time": 53.3333,
+      "type": "bar",
+      "label": "bar_21"
+    },
+    {
+      "time": 56.0,
+      "type": "bar",
+      "label": "bar_22"
+    },
+    {
+      "time": 58.6667,
+      "type": "bar",
+      "label": "bar_23"
+    },
+    {
+      "time": 61.3333,
+      "type": "section",
+      "label": "war_drum_build"
+    },
+    {
+      "time": 61.3333,
+      "type": "bar",
+      "label": "bar_24"
+    },
+    {
+      "time": 62.6,
+      "type": "fx",
+      "label": "riser_tension"
+    },
+    {
+      "time": 64.0,
+      "type": "bar",
+      "label": "bar_25"
+    },
+    {
+      "time": 66.6667,
+      "type": "drop",
+      "label": "mass_drop_2"
+    },
+    {
+      "time": 66.6667,
+      "type": "fx",
+      "label": "explosion_big"
+    },
+    {
+      "time": 66.6667,
+      "type": "fx",
+      "label": "sub_drop"
+    },
+    {
+      "time": 66.6667,
+      "type": "fx",
+      "label": "crowd_stomp"
+    },
+    {
+      "time": 66.6667,
+      "type": "bar",
+      "label": "bar_26"
+    },
+    {
+      "time": 69.3333,
+      "type": "bar",
+      "label": "bar_27"
+    },
+    {
+      "time": 72.0,
+      "type": "bar",
+      "label": "bar_28"
+    },
+    {
+      "time": 74.6667,
+      "type": "bar",
+      "label": "bar_29"
+    },
+    {
+      "time": 77.3333,
+      "type": "bar",
+      "label": "bar_30"
+    },
+    {
+      "time": 80.0,
+      "type": "bar",
+      "label": "bar_31"
+    },
+    {
+      "time": 82.6667,
+      "type": "bar",
+      "label": "bar_32"
+    },
+    {
+      "time": 85.3333,
+      "type": "section",
+      "label": "sovereign_end"
+    },
+    {
+      "time": 85.3333,
+      "type": "bar",
+      "label": "bar_33"
+    },
+    {
+      "time": 86.6667,
+      "type": "fx",
+      "label": "explosion_big"
+    },
+    {
+      "time": 86.6667,
+      "type": "fx",
+      "label": "war_horn_blast"
+    },
+    {
+      "time": 88.0,
+      "type": "bar",
+      "label": "bar_34"
+    }
+  ]
+}

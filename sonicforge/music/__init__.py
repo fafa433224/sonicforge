@@ -8,6 +8,7 @@ from .theory import (
     generate_melody, generate_bass, generate_drums, generate_arp,
     generate_pads, humanize,
 )
+from .themes import compose_goldmine_theme
 
 __all__ = [
     "Score", "compose", "list_capabilities", "GENRES", "MOODS", "get_genres",
@@ -15,4 +16,5 @@ __all__ = [
     "render_score", "render_and_export", "SCALES", "DRUM_STYLES", "Note",
     "DrumEvent", "generate_progression", "generate_melody", "generate_bass",
     "generate_drums", "generate_arp", "generate_pads", "humanize",
+    "compose_goldmine_theme",
 ]

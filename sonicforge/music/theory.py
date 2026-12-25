@@ -757,6 +757,16 @@ DRUM_STYLES: dict[str, dict] = {
         "rolls": True,
         "swing": 0.0,
     },
+    "mass_action": {
+        "kick": {0: 1.0, 6: 0.85, 8: 0.95, 14: 0.7},
+        "dhol": {0: 1.0, 3: 0.78, 6: 0.92, 8: 0.96, 11: 0.76, 14: 0.9},
+        "taiko": {0: 0.95, 8: 0.9, 12: 0.75},
+        "stomp": {0: 0.85, 4: 0.75, 8: 0.9, 12: 0.8},
+        "anvil": {4: 0.55, 12: 0.85},
+        "snare": {4: 0.82, 12: 0.95},
+        "cymbal": {0: 0.5, 8: 0.35},
+        "swing": 0.0,
+    },
 }
 
 
@@ -797,6 +807,10 @@ def generate_drums(rng: np.random.Generator, style: str, bars: int,
                         "shaker": 0.34 * alt,
                         "cowbell": 0.26 * alt,
                         "rim": -0.24 * alt,
+                        "dhol": 0.22 * alt,
+                        "taiko": -0.18 * alt,
+                        "anvil": 0.42 * alt,
+                        "stomp": 0.0,
                     }.get(drum, 0.0)
                     events.append(DrumEvent(bar_start + step * 0.25, drum, vel, pan))
         if spec.get("ghost") and rng.random() < 0.55:

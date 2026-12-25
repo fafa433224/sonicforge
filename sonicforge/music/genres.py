@@ -836,6 +836,24 @@ GENRES: dict[str, dict] = {
         "master": _master(-17.0, "chamber", 0.0, -21, 1.8, 0.2),
         "arc": (0.48, 0.68, 0.92, 0.58, 0.92, 0.4),
     },
+    "mass_action": {
+        "tempo": (86, 98), "scale": "phrygian_dominant", "lock_scale": True, "swing": 0.0,
+        "drums": "mass_action", "bass": "808", "sevenths": False,
+        "energy": 0.96, "density": 0.68, "brightness": 0.68,
+        "reverb": "cathedral", "lufs": -12.0, "sidechain": 0.28,
+        "melody_register": (55, 81),
+        "instruments": [
+            _inst("war_horn", "war_horn", "keys", -4, 0.0, 0.36, sidechain=True, comp_style="chords"),
+            _inst("power_guitar", "power_guitar", "arp", -5, -0.18, 0.22, rate=0.5, pattern="up"),
+            _inst("war_choir", "war_choir", "pad", -7, 0.0, 0.52, sidechain=True),
+            _inst("lead", "nadaswaram_lead", "lead", -5, 0.10, 0.34, delay=0.20),
+            _inst("sitar", "sitar_pluck", "pluck", -8, -0.22, 0.32, delay=0.22),
+            _inst("808", "sub808", "bass", -2, 0.0, 0.04, sidechain=True),
+            _inst("drums", "dhol", "drums", -2, 0.0, 0.22),
+        ],
+        "master": _master(-11.8, "cathedral", 0.28, -15, 3.6, 1.5),
+        "arc": (0.35, 0.68, 1.0, 0.42, 1.0, 0.45),
+    },
 }
 
 
