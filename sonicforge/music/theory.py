@@ -769,6 +769,12 @@ def generate_drums(rng: np.random.Generator, style: str, bars: int,
     energy = clamp(energy, 0.1, 1.3)
     for bar in range(int(bars)):
         bar_start = bar * 4.0
+        # Subtle crash cymbal on section downbeats after a fill bar.
+        if fills and bar > 0 and bar % 4 == 0 and style in (
+            "pop", "rock", "house", "techno", "future_bass", "hyperpop",
+            "cinematic", "dnb", "jersey_club", "brazilian_phonk", "trap",
+        ):
+            events.append(DrumEvent(bar_start, "crash", clamp(0.45 + 0.25 * energy, 0.25, 0.8), 0.28))
         for drum, probs in spec.items():
             if not isinstance(probs, dict):
                 continue
@@ -776,26 +782,45 @@ def generate_drums(rng: np.random.Generator, style: str, bars: int,
                 if step >= 16:
                     continue
                 if rng.random() < p * energy:
-                    vel = clamp(0.65 + p * 0.3 + rng.normal(0, 0.06), 0.15, 1.0)
-                    pan = {"hat": 0.25, "openhat": 0.3, "ride": 0.35, "tom_low": -0.25,
-                           "tom_high": 0.25, "clap": -0.1, "cymbal": 0.2,
-                           "shaker": 0.15, "rim": -0.2}.get(drum, 0.0)
+                    # Musical 16th-note velocity groove: strong downbeats, lighter off-beats.
+                    step_mod = 1.0 if step % 4 == 0 else (0.86 if step % 2 == 0 else 0.72)
+                    vel = clamp((0.62 + p * 0.3) * step_mod + rng.normal(0, 0.05), 0.15, 1.0)
+                    alt = 1.0 if (step + bar) % 2 == 0 else -1.0
+                    pan = {
+                        "hat": 0.28 * alt,
+                        "openhat": 0.36 * alt,
+                        "ride": 0.38,
+                        "tom_low": -0.32,
+                        "tom_high": 0.32,
+                        "clap": 0.14 * alt,
+                        "cymbal": 0.25,
+                        "shaker": 0.34 * alt,
+                        "cowbell": 0.26 * alt,
+                        "rim": -0.24 * alt,
+                    }.get(drum, 0.0)
                     events.append(DrumEvent(bar_start + step * 0.25, drum, vel, pan))
-        if spec.get("ghost") and rng.random() < 0.5:
+        if spec.get("ghost") and rng.random() < 0.55:
             step = int(rng.integers(1, 15))
-            events.append(DrumEvent(bar_start + step * 0.25, "ghost", 0.18 + rng.uniform(0, 0.08), 0.0))
-        # Rolls and fills.
-        if spec.get("rolls") and rng.random() < 0.55:
-            for i in range(4):
-                events.append(DrumEvent(bar_start + 3.0 + i * 0.125, "hat",
-                                       0.25 + i * 0.05, 0.2))
+            events.append(DrumEvent(bar_start + step * 0.25, "ghost", 0.18 + rng.uniform(0, 0.08),
+                                    float(rng.uniform(-0.22, 0.22))))
+        # Crescendo panned hi-hat rolls (triplet / 32nd feel).
+        if spec.get("rolls") and rng.random() < 0.6:
+            roll_steps = 6 if rng.random() < 0.45 else 4
+            roll_dt = 0.5 / roll_steps if roll_steps == 6 else 0.125
+            roll_start = bar_start + (3.5 if roll_steps == 6 else 3.0)
+            for i in range(roll_steps):
+                u = i / max(1, roll_steps - 1)
+                events.append(DrumEvent(roll_start + i * roll_dt, "hat",
+                                        clamp(0.22 + 0.5 * u, 0.15, 0.85), -0.45 + 0.9 * u))
         if fills and bar % 4 == 3:
             for i, step in enumerate(range(8, 16)):
                 if rng.random() < 0.5 + i * 0.05:
-                    events.append(DrumEvent(bar_start + step * 0.25, "tom_low" if i % 2 else "tom_high",
-                                           0.45 + i * 0.03, -0.3 if i % 2 else 0.3))
-            if rng.random() < 0.6:
-                events.append(DrumEvent(bar_start + 3.75, "snare", 0.5, 0.0))
+                    events.append(DrumEvent(bar_start + step * 0.25,
+                                            "tom_low" if i % 2 else "tom_high",
+                                            clamp(0.45 + i * 0.04, 0.2, 0.92),
+                                            -0.38 if i % 2 else 0.38))
+            if rng.random() < 0.65:
+                events.append(DrumEvent(bar_start + 3.75, "snare", 0.58, 0.0))
     return events
 
 

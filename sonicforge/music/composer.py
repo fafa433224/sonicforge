@@ -363,12 +363,12 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
     total_sec = total_beats * 60.0 / bpm
     fx: list[dict] = []
     electronic = genre_key in {
-        "trap", "drill", "phonk", "brazilian_phonk", "house", "chill_house",
-        "techno", "drum_and_bass", "synthwave", "dark_synth", "cyberpunk",
+        "trap", "drill", "phonk", "brazilian_phonk", "meme_phonk", "house", "chill_house",
+        "techno", "drum_and_bass", "synthwave", "synthwave_drive", "dark_synth", "cyberpunk",
         "hip_hop", "future_bass", "hyperpop", "jersey_club", "uk_garage",
-        "amapiano", "tech_review",
+        "amapiano", "tech_review", "fitness_hype", "luxury_fashion", "corporate_tech",
     }
-    if genre_key in {"epic_trailer", "cinematic_score", "boss_battle"}:
+    if genre_key in {"epic_trailer", "cinematic_score", "boss_battle", "horror_trailer"}:
         fx.append({"at": 0.0, "name": "braam", "gain": 0.32, "params": {"dur": 2.4}})
     for boundary, name in ((0.25, "main"), (0.625, "main_2")):
         at = boundary * total_sec
@@ -380,7 +380,7 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
     if electronic:
         fx.append({"at": 0.625 * total_sec, "name": "sub_drop", "gain": 0.22,
                    "params": {"dur": 1.6}})
-    if genre_key in {"horror", "true_crime"}:
+    if genre_key in {"horror", "true_crime", "horror_trailer"}:
         fx.append({"at": 0.0, "name": "sting", "gain": 0.24, "params": {"dur": 1.4}})
     fx = [e for e in fx if e["at"] < duration + 0.5]
 
@@ -391,6 +391,13 @@ def compose(genre: str = "cinematic_score", mood: str = "epic", duration: float 
         master["vinyl"] = True
     if electronic and duration >= 8.0:
         master.setdefault("macro_filter", True)
+    if genre_key in {
+        "phonk", "brazilian_phonk", "meme_phonk", "future_bass", "hyperpop",
+        "jersey_club", "fitness_hype", "trap", "drill",
+    }:
+        if duration >= 10.0:
+            master.setdefault("pre_drop_breath", True)
+        master.setdefault("width", 1.28)
     # Blend user/mood brightness into subtle tilt EQ.
     base_eq_high = float(master.get("eq_high", 0.0))
     master["eq_high"] = base_eq_high + (bright_v - base_bright) * 4.0

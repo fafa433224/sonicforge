@@ -300,10 +300,13 @@ def phonk_cowbell(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.
     y = square(f1, n, sr, 0.0) * 0.55 + square(f2, n, sr, 0.25) * 0.45
     y = bandpass(y, sr, clamp(f1 * 1.8, 600.0, 5200.0), 1.6)
     y = y * np.exp(-t / max(0.08, min(dur * 0.85, 0.22)))
-    # Gritty phonk overdrive + mid presence
-    y = drive(y, 2.2 + 1.4 * vel, "tanh")
+    # Gritty oversampled phonk overdrive + mid presence + subtle stereo width
+    y = drive(y, 2.2 + 1.4 * vel, "tanh", oversample=2, sr=sr)
     y = peaking(y, sr, clamp(f1 * 2.2, 800.0, 4800.0), 3.0, 1.2)
-    return normalize(y, 0.78) * vel
+    y = normalize(y, 0.78) * vel
+    delay_samp = max(1, int(0.009 * sr))
+    right = np.pad(y, (delay_samp, 0))[:n] * 0.96
+    return np.stack([y, right], axis=1).astype(np.float32)
 
 
 def pluck(freq: float, dur: float, sr: int = SR_DEFAULT, vel: float = 0.7,

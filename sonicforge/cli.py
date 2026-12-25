@@ -126,6 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
     bp.add_argument("--structure", help="6 comma-separated section energy values")
     bp.add_argument("--lufs", type=float, help="final loudness target")
     bp.add_argument("--stems", help="directory for per-track WAV stems")
+    bp.add_argument("--markers", help="write beat/drop/FX video-sync markers JSON to this path")
     bp.add_argument("--out", help="output file")
     bp.add_argument("--format", default="wav", choices=["wav", "flac", "ogg", "mp3", "opus"])
     bp.add_argument("--bitrate", default="192k")
@@ -165,6 +166,14 @@ def build_parser() -> argparse.ArgumentParser:
     cat = sub.add_parser("catalog", parents=[common], help="list SFX names/tags")
     cat.add_argument("--tag", help="only SFX with this tag")
     cat.add_argument("--out", help="write JSON to this file instead of stdout")
+
+    # pack
+    pk = sub.add_parser("pack", parents=[common], help="render a curated creator SFX bundle pack")
+    pk.add_argument("name", nargs="?", help="pack name (omit with --list to see all packs)")
+    pk.add_argument("--list", action="store_true", help="list available SFX bundle packs")
+    pk.add_argument("--out", default="sonicforge_pack", help="output directory")
+    pk.add_argument("--format", default="wav", choices=["wav", "flac", "ogg", "mp3", "opus"])
+    pk.add_argument("--bitrate", default="192k")
 
     # server / mcp
     srv = sub.add_parser("serve", parents=[common], help="run the HTTP API")
@@ -232,6 +241,12 @@ def _cmd_bgm(args) -> int:
         tp = true_peak_db(audio, sr)
         if tp > -1.0:
             audio = audio * (10.0 ** ((-1.0 - tp) / 20.0))
+    if args.markers:
+        from .music.composer import compose as _compose_markers
+        sc = _compose_markers(genre=args.genre, mood=args.mood,
+                              duration=args.duration, seed=args.seed, **kwargs)
+        mpath = sc.export_markers(args.markers)
+        meta["markers"] = str(mpath)
     meta.setdefault("seed", args.seed)
     return _export(audio, sr, args.out, f"bgm_{args.genre}", args.format,
                    args.bitrate, args.bits, "bgm", meta, args.json, args.quiet)
@@ -298,7 +313,11 @@ def _cmd_render(args) -> int:
 
 def _cmd_analyze(args) -> int:
     try:
-        data, sr = read_wav(args.file)
+        try:
+            import soundfile as _sf
+            data, sr = _sf.read(args.file, always_2d=False)
+        except Exception:
+            data, sr = read_wav(args.file)
     except Exception as exc:
         print(f"error: could not read {args.file}: {exc}", file=sys.stderr)
         return 2
@@ -308,6 +327,28 @@ def _cmd_analyze(args) -> int:
     else:
         for k, v in result.items():
             print(f"{k:>22}: {v}")
+    return 0
+
+
+def _cmd_pack(args) -> int:
+    from .sfx.packs import SFX_PACKS, list_packs, render_pack
+    if args.list or not args.name:
+        if args.json:
+            print(json.dumps(SFX_PACKS, indent=2))
+        else:
+            for name in list_packs():
+                print(f"{name:<18} ({len(SFX_PACKS[name])} SFX): {', '.join(SFX_PACKS[name])}")
+        return 0
+    try:
+        paths = render_pack(args.name, args.out, sr=args.sr, fmt=args.format,
+                            bitrate=args.bitrate, seed=args.seed)
+    except KeyError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps({"pack": args.name, "out": args.out, "files": paths}, indent=2))
+    elif not args.quiet:
+        print(f"rendered pack '{args.name}' ({len(paths)} files) -> {args.out}")
     return 0
 
 
@@ -364,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_capabilities(args)
     if cmd == "catalog":
         return _cmd_catalog(args)
+    if cmd == "pack":
+        return _cmd_pack(args)
     if cmd == "serve":
         from .agents.http_server import serve
         try:

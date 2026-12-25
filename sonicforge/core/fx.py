@@ -599,11 +599,17 @@ def limit_true_peak(x: np.ndarray, sr: int, ceiling_db: float = -1.0,
     ceiling = db_to_lin(float(ceiling_db))
     was_mono = arr.ndim == 1
     y = limit(arr, sr, ceiling=ceiling, lookahead_ms=lookahead_ms, release_ms=release_ms)
-    # Check 4x oversampled peak (via soxr/polyphase when available) and trim any ISP overshoot.
-    from .pro_dsp import _resample_axis0
+    # Check 4x FFT oversampled peak (matching true_peak_db) and trim any residual ISP overshoot.
+    from .util import resample_fft
     for _ in range(2):
-        up = _resample_axis0(y, int(oversample), 1, sr)
-        isp = float(np.max(np.abs(up))) if up.size else 0.0
+        if y.ndim == 1:
+            up = resample_fft(y, int(oversample), 1)
+            isp = float(np.max(np.abs(up))) if len(up) else 0.0
+        else:
+            isp = max(
+                (float(np.max(np.abs(resample_fft(y[:, ch], int(oversample), 1)))) for ch in range(y.shape[1])),
+                default=0.0,
+            )
         if isp <= ceiling * 1.005:
             break
         y = (y * (ceiling / max(isp, 1e-9))).astype(np.float32)

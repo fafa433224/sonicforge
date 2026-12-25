@@ -168,6 +168,16 @@ def render_score(score: Score, sr: int = SR_DEFAULT, stems: bool = False,
         if b_intro > 64:
             total[:b_intro] = sweep_filter(total[:b_intro], sr, 1400.0, min(16000.0, sr * 0.44), "lowpass", 0.72)
 
+    # Optional pre-drop micro-breath before main_2 (keeps risers/impacts ringing over it).
+    if master.get("pre_drop_breath") and score.duration >= 10.0:
+        drop_sec = score.bars * 4.0 * 0.625 * (60.0 / score.bpm)
+        gap_end = min(n, samples(drop_sec, sr))
+        gap_len = max(64, int(0.32 * (60.0 / score.bpm) * sr))
+        gap_start = max(0, gap_end - gap_len)
+        if gap_end > gap_start + 32:
+            env = np.linspace(1.0, 0.08, gap_end - gap_start)
+            total[gap_start:gap_end] *= env[:, None]
+
     # FX layer (risers, impacts, braams, sub drops).
     for ev in score.fx:
         params = dict(ev.get("params", {}))

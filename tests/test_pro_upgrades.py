@@ -127,3 +127,40 @@ class TestNewAssetsAndSyncMarkers:
         written = packs.render_pack("transitions", tmp_path / "transitions", sr=24000, fmt="wav", seed=3)
         assert len(written) == len(packs.SFX_PACKS["transitions"])
         assert all((tmp_path / "transitions" / p.split("/")[-1]).exists() for p in written)
+
+
+class TestFinalPolish:
+    def test_drums_stereo_pan_and_bar4_crash(self) -> None:
+        rng = np.random.default_rng(7)
+        events = theory.generate_drums(rng, "brazilian_phonk", bars=8, energy=0.9, fills=True)
+        pans = {round(e.pan, 2) for e in events if e.name in ("hat", "cowbell")}
+        assert any(p < 0 for p in pans) and any(p > 0 for p in pans)
+        assert any(e.name == "crash" and e.start >= 15.9 for e in events)
+
+    def test_viral_drop_genres_enable_pre_drop_breath_and_wide_master(self) -> None:
+        for g in ("phonk", "meme_phonk", "fitness_hype", "brazilian_phonk"):
+            sc = composer.compose(genre=g, duration=12.0, seed=5)
+            assert sc.master.get("pre_drop_breath") is True
+            assert sc.master.get("macro_filter") is True
+            assert float(sc.master.get("width", 1.0)) >= 1.2
+            assert any(e["name"] == "sub_drop" for e in sc.fx)
+
+    def test_hot_sfx_stay_under_minus_1_dbtp(self) -> None:
+        for name in ("thunder_crack", "bass_boost_hit", "vine_boom", "whoosh_hit", "airhorn"):
+            y = library.generate_sfx(name, seed=10, sr=SR)
+            assert true_peak_db(y, SR) <= -0.95, f"{name} exceeded -1.0 dBTP"
+
+    def test_cli_pack_and_bgm_markers(self, tmp_path) -> None:
+        from sonicforge.cli import main as cli_main
+        assert cli_main(["pack", "--list"]) == 0
+        pdir = tmp_path / "p_out"
+        assert cli_main(["pack", "lofi_beds", "--out", str(pdir), "--sr", "24000", "--quiet"]) == 0
+        assert len(list(pdir.glob("*.wav"))) == len(packs.SFX_PACKS["lofi_beds"])
+        bwav = tmp_path / "cue.wav"
+        mjson = tmp_path / "cue_markers.json"
+        assert cli_main([
+            "bgm", "--genre", "phonk", "--duration", "4", "--sr", "24000",
+            "--out", str(bwav), "--markers", str(mjson), "--quiet",
+        ]) == 0
+        assert bwav.exists() and mjson.exists()
+        assert json.loads(mjson.read_text(encoding="utf-8"))["markers"]

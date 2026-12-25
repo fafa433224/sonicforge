@@ -27,6 +27,11 @@
       "label": "bar_2"
     },
     {
+      "time": 2.1558,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
       "time": 3.5558,
       "type": "drop",
       "label": "main"
@@ -34,7 +39,7 @@
     {
       "time": 3.5558,
       "type": "fx",
-      "label": "impact"
+      "label": "impact_soft"
     },
     {
       "time": 4.0638,
@@ -52,6 +57,11 @@
       "label": "break"
     },
     {
+      "time": 7.4895,
+      "type": "fx",
+      "label": "riser"
+    },
+    {
       "time": 8.1275,
       "type": "bar",
       "label": "bar_5"
@@ -64,7 +74,12 @@
     {
       "time": 8.8895,
       "type": "fx",
-      "label": "impact"
+      "label": "impact_soft"
+    },
+    {
+      "time": 8.8895,
+      "type": "fx",
+      "label": "sub_drop"
     },
     {
       "time": 10.1594,

@@ -2420,8 +2420,13 @@ def generate_sfx(name: str, seed: int = 0, duration: float | None = None,
     audio = as_stereo(np.asarray(audio, dtype=np.float64))
     audio *= clamp(intensity, 0.05, 2.0)
     from ..core.fx import limit_true_peak
-    if peak(audio) > 0.90:
-        audio = limit_true_peak(audio, sr, ceiling_db=-0.6, oversample=4)
+    if peak(audio) > 0.86:
+        audio = limit_true_peak(audio, sr, ceiling_db=-1.0, oversample=4)
+        from ..core.util import db_to_lin
+        from ..render.export import true_peak_db
+        tp = true_peak_db(audio, sr)
+        if tp > -1.0:
+            audio = audio * db_to_lin(-1.0 - tp - 0.05)
     return fade_edges(audio, sr, 0.002, 0.02)
 
 
